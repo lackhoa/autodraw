@@ -123,8 +123,9 @@
     #pose_panel .pose_sidebar [hidden] { display: none; }
     /* While the pose panel is open, the panels at the window's edges make room for it. */
     body:has(#pose_panel.open) { --right_of_pose_sidebar: calc(max(12px, env(safe-area-inset-left)) + 338px); }
+    /* 36px: the selection readout under it. */
     body:has(#pose_panel.open) #history_panel { left: var(--right_of_pose_sidebar); top: var(--below_toolbar); box-sizing: border-box;
-                                                max-height: calc(100vh - var(--below_toolbar) - var(--above_pose_strip)); }
+                                                max-height: calc(100vh - var(--below_toolbar) - var(--above_pose_strip) - 36px); }
     body:has(#pose_panel.open) #selection_readout { left: var(--right_of_pose_sidebar); bottom: var(--above_pose_strip); }
     body:has(#pose_panel.open) #speed_readout, body:has(#pose_panel.open) #bone_name_panel { bottom: var(--above_pose_strip); }
     /* 60px: the speed readout in the corner under them. */

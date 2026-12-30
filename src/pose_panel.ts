@@ -64,6 +64,7 @@ export type PosePanelActions = {
   delete_pose: () => void;
   move_pose_end: (added_frames: 1 | -1) => void;
   change_length_of_all_rows: (added_frames: 1 | -1) => void;
+  stop_loop: () => void; // the pose on screen stays
   // A number field is pressed, dragged (each time its value changes) and let go.
   pose_field_pressed: () => void;
   pose_field_dragged: (name: PoseValueName, value: number) => void;
@@ -365,6 +366,8 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   const kind_select = document.createElement("select");
   kind_select.title = "how the values go from the pose before into this one";
   kind_select.replaceChildren(...MOVE_KINDS.map(({ label }) => new Option(label)));
+  // While the list is open a playing loop would go on to other poses, and the choice would go to one of them.
+  kind_select.addEventListener("pointerdown", actions.stop_loop);
   kind_select.addEventListener("change", () => {
     const { kind, label } = MOVE_KINDS[kind_select.selectedIndex];
     kind_select.blur(); // else the page's hotkeys choose another kind

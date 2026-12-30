@@ -6463,6 +6463,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
           edit_marked_row(`pose ${marked_pose_index + 1}: ${label} runs through`, animation_with_pose_value_let_go(animation, marked_pose_index, name), marked_pose_index);
         }
       },
+      stop_loop: stop_loop_and_keep_pose,
       change_pose_move: (move, label) => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
