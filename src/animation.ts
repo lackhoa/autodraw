@@ -3,7 +3,7 @@
 // a value holds from its key until the next key of its track, then jumps, as the native
 // head's loops do (game/driver/driver_animate.kc, game/game_anime.cpp shot_go). A pose move
 // (animation_moves.ts) puts a movement in place of the jump.
-import { PartWeights, PoseMove, moving_track_value_at_frame } from "./animation_moves";
+import { PartWeights, PoseDifference, PoseMove, moving_track_value_at_frame } from "./animation_moves";
 
 // One key frame: from `frame` on, the track's pose value is `value`, until the next key.
 export type AnimationKey = { frame: number; value: number };
@@ -25,6 +25,8 @@ export type DocumentAnimation = {
   // How she gets into the poses, sorted by frame. A pose without one holds, then jumps. One also marks
   // the start of a pose in which no value has a key. Absent = none.
   pose_moves?: PoseMove[];
+  // What the user added by hand to single frames, on top of the poses and moves. Absent = none.
+  pose_differences?: PoseDifference[];
   // The ball this loop plays with. Absent = none. Only the loop describes it: the document's
   // points, lines and spheres hold nothing of it (ball.ts).
   ball?: LoopBall;
@@ -165,7 +167,8 @@ export function held_pose_values_at_frame(animation: DocumentAnimation, frame: n
   return pose_values;
 }
 
-// The pose values that one loop alone shows at one of its frames, the moved shape at rest.
+// The pose values that one loop alone shows at one of its frames, with the moves and the
+// differences, the moved shape at rest.
 export function shown_pose_values_at_frame(animation: DocumentAnimation, part_weights: PartWeights, frame: number): AnimationPoseValues {
   const pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST };
   for (const track of animation.tracks) {

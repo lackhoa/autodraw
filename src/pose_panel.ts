@@ -2,7 +2,7 @@
 // PosePanelState and reports what the user does (PosePanelActions); what an action does to the
 // document and to the pose on screen is the sketchpad's.
 import { AnimationPoseBox, AnimationPoseValues } from "./animation";
-import { PoseValueName } from "./animation_edit";
+import { PoseValueName, value_with_stored_decimals } from "./animation_edit";
 import { BodyPart, FramesBeforePose, MoveKind, PartWeight, PartWeights, PoseMoveSettings } from "./animation_moves";
 
 export const SLOWEST_FRAMES_PER_SECOND = 1;
@@ -14,9 +14,10 @@ export type PosePanelState = {
   frames_per_second: number;
   boxes: AnimationPoseBox[];
   marked_pose: number | null; // index into boxes
-  shown_frame: number; // of the marked pose
+  shown_frame: number; // of the marked pose, or of the wind-up or move into it
   loop_part: LoopPartFrames | null; // the frames that play; null = all
-  pose_values: AnimationPoseValues; // of the marked pose, or on screen while the loop plays or none is marked
+  // Of the marked pose. On screen while the loop plays, none is marked or the sliders change only this frame.
+  pose_values: AnimationPoseValues;
   // Of the marked pose; null = none is marked.
   marked_pose_values: AnimationPoseValues | null;
   set_values: PoseValueName[] | null; // the others run through from the pose before
@@ -27,6 +28,9 @@ export type PosePanelState = {
   // Of the poses before and after the marked one; null = none is marked.
   previous_pose_values: AnimationPoseValues | null;
   next_pose_values: AnimationPoseValues | null;
+  changes_only_this_frame: boolean; // the switch
+  frames_with_difference: number[]; // sorted
+  values_with_difference: PoseValueName[]; // in the shown frame
 };
 
 export type NeighborPose = "previous" | "next";
@@ -53,6 +57,10 @@ export type PosePanelActions = {
   pose_slider_pressed: () => void;
   pose_slider_moved: (name: PoseValueName, value: number) => void;
   pose_slider_released: (label: string) => void;
+  change_only_this_frame: (only_this_frame: boolean) => void;
+  // Of the shown frame.
+  remove_difference: (name: PoseValueName, label: string) => void;
+  remove_all_differences: () => void;
   copy_value_from_neighbor_pose: (neighbor: NeighborPose, name: PoseValueName, label: string) => void;
   // Sets the value in the marked pose as it is there, or lets it go: then it runs through again.
   change_value_is_set: (name: PoseValueName, is_set: boolean, label: string) => void;
@@ -81,8 +89,6 @@ const POSE_SLIDERS: readonly PoseSlider[] = [
   { pose_value: "arm_forearm_twist_turns", label: "forearm", shown_per_value: DEGREES_PER_TURN, min: -20, max: 155, step: 1, unit: "\u00b0", title: "right arm: turns the palm from front to back" },
   { pose_value: "arm_wrist_turns", label: "wrist", shown_per_value: DEGREES_PER_TURN, min: -60, max: 60, step: 1, unit: "\u00b0", title: "right arm: bends the hand, positive = toward the palm" },
 ];
-// A dragged value is stored with this many decimals: 10 / 360 has no end.
-const STORED_DECIMALS = 6;
 
 const MOVE_KINDS: readonly { kind: MoveKind; label: string }[] = [
   { kind: "hold_then_jump", label: "hold, then jump" },
@@ -253,8 +259,20 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
 
   // One box per pose, as wide as the frames it is held.
   const timeline = add_row("pose_timeline");
-  let timeline_text = ""; // the boxes and moves it was made from
+  let timeline_text = ""; // the boxes, moves and marks it was made from
   let timeline_boxes: HTMLButtonElement[] = [];
+
+  // What the sliders change, and the frames changed by hand.
+  const difference_row = add_row("pose_panel_row pose_difference_row");
+  const switch_text = document.createElement("span");
+  switch_text.textContent = "the sliders change";
+  difference_row.append(switch_text);
+  const change_pose_button = add_button(difference_row, "the pose", "a slider changes the marked pose, and every frame that follows from it", () => actions.change_only_this_frame(false));
+  const change_frame_button = add_button(difference_row, "only this frame", "a slider changes only the frame on screen, on top of the poses and moves", () => actions.change_only_this_frame(true));
+  const difference_count_text = document.createElement("span");
+  difference_count_text.className = "pose_panel_at_end";
+  difference_row.append(difference_count_text);
+  const remove_all_button = add_button(difference_row, "remove all", "takes away everything you changed by hand in single frames of this animation (undo brings it back)", actions.remove_all_differences);
 
   const slider_grid = add_row("pose_sliders");
   let pressed_slider_label: string | null = null;
@@ -284,6 +302,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   window.addEventListener("pointermove", (event) => {
     if (event.buttons === 0) release_pressed_slider();
   });
+  let dots_show_differences = false; // else whether the value is set in the marked pose
   const sliders = POSE_SLIDERS.map((slider) => {
     const input = document.createElement("input");
     input.type = "range";
@@ -299,12 +318,14 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     const copy_next_title = `${slider.label}: the same as in the next pose (after the last: the first)`;
     const copy_next_button = add_button(label, "next", copy_next_title, () => actions.copy_value_from_neighbor_pose("next", slider.pose_value, slider.label));
     // Drawn before the name (draw/index.html).
-    const set_dot = add_button(label, "", "", () => actions.change_value_is_set(slider.pose_value, !set_dot.classList.contains("is_set"), slider.label));
+    const set_dot = add_button(label, "", "", () => {
+      if (dots_show_differences) actions.remove_difference(slider.pose_value, slider.label);
+      else actions.change_value_is_set(slider.pose_value, !set_dot.classList.contains("is_set"), slider.label);
+    });
     set_dot.className = "pose_set_dot";
     slider_grid.append(label);
     connect_slider(input, slider.label, () => {
-      const value = Number((Number(input.value) / slider.shown_per_value).toFixed(STORED_DECIMALS));
-      actions.pose_slider_moved(slider.pose_value, value + 0); // + 0: -0 becomes 0
+      actions.pose_slider_moved(slider.pose_value, value_with_stored_decimals(Number(input.value) / slider.shown_per_value));
     });
     return { slider, label, input, number, copy_previous_button, copy_next_button, set_dot };
   });
@@ -429,7 +450,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     for (const { part, select } of weight_selects) select.selectedIndex = PART_WEIGHT_CHOICES.indexOf(state.part_weights[part]);
   }
 
-  function make_timeline(boxes: readonly AnimationPoseBox[], moves: readonly LoopPartFrames[]): void {
+  function make_timeline({ boxes, moves_in_timeline: moves, frames_with_difference }: PosePanelState): void {
     const frame_count = boxes[boxes.length - 1].last_frame + 1;
     timeline.style.gridTemplateColumns = `repeat(${frame_count}, minmax(0, 1fr))`;
     timeline.replaceChildren();
@@ -446,6 +467,12 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
       stripes.style.gridColumn = `${move.first_frame + 1} / ${move.last_frame + 2}`;
       timeline.append(stripes);
     }
+    for (const frame of frames_with_difference) {
+      const mark = document.createElement("div");
+      mark.className = "pose_difference_mark";
+      mark.style.gridColumn = String(frame + 1);
+      timeline.append(mark);
+    }
   }
 
   function show_state(state: PosePanelState): void {
@@ -458,10 +485,10 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     if (document.activeElement !== speed_input || shown_frames_per_second !== state.frames_per_second) speed_input.value = String(state.frames_per_second);
     shown_frames_per_second = state.frames_per_second;
 
-    const boxes_text = JSON.stringify([state.boxes, state.moves_in_timeline]);
+    const boxes_text = JSON.stringify([state.boxes, state.moves_in_timeline, state.frames_with_difference]);
     if (boxes_text !== timeline_text) {
       timeline_text = boxes_text;
-      make_timeline(state.boxes, state.moves_in_timeline);
+      make_timeline(state);
     }
     for (const [i, box_button] of timeline_boxes.entries()) box_button.classList.toggle("current", i === state.marked_pose);
     const marked_box = state.marked_pose === null ? null : state.boxes[state.marked_pose];
@@ -480,24 +507,37 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     }
     delete_pose_button.disabled = marked_box === null || state.boxes.length === 1;
     in_between_button.disabled = marked_box === null || state.boxes.length === 1;
-    cut_button.disabled = marked_box === null || state.shown_frame === marked_box.first_frame;
+    // The frame on screen can also be in the move into the marked pose.
+    cut_button.disabled = marked_box === null || state.shown_frame <= marked_box.first_frame || state.shown_frame > marked_box.last_frame;
     longer_button.disabled = marked_box === null;
     shorter_button.disabled = marked_box === null || marked_box.first_frame === marked_box.last_frame;
 
+    change_pose_button.classList.toggle("current", !state.changes_only_this_frame);
+    change_frame_button.classList.toggle("current", state.changes_only_this_frame);
+    difference_count_text.textContent = `${frames_text(state.frames_with_difference.length)} changed by hand`;
+    remove_all_button.disabled = state.frames_with_difference.length === 0;
+
     show_move(state);
+    // With no pose marked the sliders change what is on screen, whatever the switch says.
+    dots_show_differences = state.changes_only_this_frame && marked_box !== null;
     for (const { slider, label, input, number, copy_previous_button, copy_next_button, set_dot } of sliders) {
       const is_set = state.set_values === null || state.set_values.includes(slider.pose_value);
-      label.classList.toggle("runs_through", !is_set);
-      set_dot.classList.toggle("is_set", is_set);
+      const has_difference = dots_show_differences && state.values_with_difference.includes(slider.pose_value);
+      label.classList.toggle("runs_through", !is_set && !dots_show_differences);
+      label.classList.toggle("has_difference", has_difference);
+      set_dot.classList.toggle("is_set", is_set && !dots_show_differences);
       set_dot.disabled = state.set_values === null || state.marked_pose === 0;
-      if (state.marked_pose === 0) set_dot.title = "the first pose sets every value";
+      if (dots_show_differences) set_dot.disabled = !has_difference;
+      if (has_difference) set_dot.title = "changed by hand in this frame; click: take that away";
+      else if (dots_show_differences) set_dot.title = "not changed by hand in this frame";
+      else if (state.marked_pose === 0) set_dot.title = "the first pose sets every value";
       else if (is_set) set_dot.title = "set in this pose, exact in its first frame; click: it runs through from the pose before";
       else set_dot.title = "runs through from the pose before; click or move the slider: set in this pose";
       // Off where there is nothing to copy: the two poses have the same value.
       const previous_value = state.previous_pose_values?.[slider.pose_value] ?? null;
-      copy_previous_button.disabled = previous_value === null || previous_value === state.pose_values[slider.pose_value];
+      copy_previous_button.disabled = dots_show_differences || previous_value === null || previous_value === state.pose_values[slider.pose_value];
       const next_value = state.next_pose_values?.[slider.pose_value] ?? null;
-      copy_next_button.disabled = next_value === null || next_value === state.pose_values[slider.pose_value];
+      copy_next_button.disabled = dots_show_differences || next_value === null || next_value === state.pose_values[slider.pose_value];
       const shown_value = state.pose_values[slider.pose_value] * slider.shown_per_value;
       // A slider under the finger is at the value already, but for the rounding.
       if (Math.abs(Number(input.value) - shown_value) > slider.step / 2) input.value = String(shown_value);
