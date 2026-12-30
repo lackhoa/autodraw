@@ -591,14 +591,14 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   // Of that drawing (turned_copy.ts parts_that_come_off_in_poses). Null: not asked since it last changed.
   let parts_that_come_off: string[] | null = null;
   // The simple view, for judging timing and poses: the surfaces and the lines the view draws whole,
-  // without outlines and without the outline pull. She plays in it, and follows a dragged slider of the
+  // without outlines and without the outline pull. She plays in it, and follows a dragged number of the
   // pose panel in it; stopped or held in a pose she is drawn in full. Decided for each frame (render_now).
   let is_simple_view = false;
   // Set by export_video.mjs and by checks (debug_set_simple_view): this view whatever plays. Null = as above.
   let simple_view_asked_for: boolean | null = null;
   function simple_view_is_due(): boolean {
     if (simple_view_asked_for !== null) return simple_view_asked_for;
-    if (pose_panel_is_open && panel_slider_hold === "moved") return true;
+    if (pose_panel_is_open && pose_field_hold === "moved") return true;
     return document_had_animation && animation_playback.animation_play_is_on;
   }
   const SIMPLE_VIEW_SHADING_LEVEL_COUNT = 24; // so many that it looks smooth
@@ -693,16 +693,16 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   const pose_button = document.getElementById("pose_button") as HTMLButtonElement | null;
   const pose_panel = document.getElementById("pose_panel") as HTMLDivElement | null;
   let pose_panel_is_open = false;
-  // Whether the pointer holds one of the panel's sliders, and has changed its value since.
-  let panel_slider_hold: "none" | "pressed" | "moved" = "none";
+  // Whether the pointer holds one of the panel's number fields, and has changed its value since.
+  let pose_field_hold: "none" | "pressed" | "moved" = "none";
   // The box of the pose on screen, held or playing, an index into pose_boxes. Null: at rest after
-  // an edit, or a pose of a link, and what the sliders make of either.
+  // an edit, or a pose of a link, and what the number fields make of either.
   let marked_pose_index: number | null = null;
   // The frame on screen. Without a marked box it means nothing.
   let shown_frame = 0;
-  // The panel's switch: a slider changes the frame on screen alone (a difference, animation_moves.ts),
+  // The panel's switch: a number changes the frame on screen alone (a difference, animation_moves.ts),
   // not the marked pose. Not saved.
-  let sliders_change_only_this_frame = false;
+  let pose_fields_change_only_this_frame = false;
   let difference_is_dragged = false; // the open history step gives a frame a difference
   let pose_boxes: AnimationPoseBox[] = [];
   let pose_boxes_animation_text = ""; // the loop the boxes were made from, as JSON
@@ -6285,7 +6285,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     const now_ms = performance.now();
     judge_frames_shown_since_drawn();
     apply_animation_frame_at_time(now_ms);
-    // The loops began or stopped, or a slider was let go, and the pose is the one on screen: no other request draws it in its view.
+    // The loops began or stopped, or a number was let go, and the pose is the one on screen: no other request draws it in its view.
     if (simple_view_is_due() !== is_simple_view) request_pose_render();
     requestAnimationFrame(play_animation_on_every_display_frame);
   }
@@ -6424,7 +6424,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         edit_edited_animation(label, animation_with_pose_length(edited_animation(), marked_pose_index, held_frame_count), marked_pose_index);
       },
       change_only_this_frame: (only_this_frame) => {
-        sliders_change_only_this_frame = only_this_frame;
+        pose_fields_change_only_this_frame = only_this_frame;
         if (marked_pose_index !== null) marked_pose_index = pose_index_to_mark(shown_frame);
         refresh_pose_panel();
       },
@@ -6459,8 +6459,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         if (marked_pose_index === null) return;
         edit_edited_animation(`into pose ${marked_pose_index + 1}: ${label}`, animation_with_pose_move(edited_animation(), marked_pose_index, move), marked_pose_index);
       },
-      pose_move_slider_moved: (move) => {
-        stop_loop_and_keep_pose(); // a slider moved with the keys was not pressed
+      pose_move_field_dragged: (move) => {
+        stop_loop_and_keep_pose(); // play may have been pressed during the drag
         if (marked_pose_index === null) return;
         if (history.pending === null) begin_history_step(history, tablet_document);
         const animation = animation_with_pose_move(edited_animation(), marked_pose_index, move);
@@ -6475,16 +6475,16 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         if (animation_playback.animation_play_is_on) animation_playback_play(animation_playback, performance.now());
         request_render();
       },
-      pose_slider_pressed: () => {
-        panel_slider_hold = "pressed";
+      pose_field_pressed: () => {
+        pose_field_hold = "pressed";
         stop_loop_and_keep_pose();
       },
-      pose_slider_moved: (name, value) => {
-        if (panel_slider_hold === "pressed" && value !== shown_pose_values[name]) panel_slider_hold = "moved";
+      pose_field_dragged: (name, value) => {
+        if (pose_field_hold === "pressed" && value !== shown_pose_values[name]) pose_field_hold = "moved";
         change_shown_pose_value(name, value);
       },
-      pose_slider_released: (label) => {
-        panel_slider_hold = "none"; // the next display frame draws her in full (play_animation_on_every_display_frame)
+      pose_field_released: (label) => {
+        pose_field_hold = "none"; // the next display frame draws her in full (play_animation_on_every_display_frame)
         if (marked_pose_index === null || history.pending === null) return;
         if (difference_is_dragged) end_edit_step(`frame ${shown_frame}: ${label} by hand`);
         else end_edit_step(`pose ${marked_pose_index + 1}: ${label}`);
@@ -6536,10 +6536,10 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     request_pose_render();
     refresh_pose_panel();
   }
-  // The pose that the sliders change at this frame. When they change only the frame, that is the pose
+  // The pose that the number fields change at this frame. When they change only the frame, that is the pose
   // its differences belong to: in a wind-up or a move the one they lead to.
   function pose_index_to_mark(frame: number): number {
-    if (sliders_change_only_this_frame) return pose_index_of_difference_at_frame(edited_animation(), pose_boxes, frame);
+    if (pose_fields_change_only_this_frame) return pose_index_of_difference_at_frame(edited_animation(), pose_boxes, frame);
     return pose_box_index_at_frame(pose_boxes, frame);
   }
   // Shows the pose of one frame of the animation and keeps it, the loop stopped and the moved shape
@@ -6591,19 +6591,19 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     marked_pose_index = pose_index_to_mark(playing_frame);
     refresh_pose_panel();
   }
-  // A moved slider: the pose on screen gets the value, and so does the marked pose of the animation.
+  // A dragged number: the pose on screen gets the value, and so does the marked pose of the animation.
   // Then its first frame is shown, where the value is exact. With the switch at "only this frame" the
   // frame on screen gets a difference instead, and stays.
-  // The history step stays open until the slider is let go: one drag is one undo.
+  // The history step stays open until the number is let go: one drag is one undo.
   function change_shown_pose_value(name: PoseValueName, value: number): void {
-    stop_loop_and_keep_pose(); // a slider moved with the keys was not pressed
+    stop_loop_and_keep_pose(); // play may have been pressed during the drag
     if (marked_pose_index === null) {
       show_pose_from_posed_copy({ ...shown_pose_values, [name]: value });
       return;
     }
     if (history.pending === null) begin_history_step(history, tablet_document);
     let animation: DocumentAnimation;
-    if (sliders_change_only_this_frame) {
+    if (pose_fields_change_only_this_frame) {
       difference_is_dragged = true;
       animation = animation_with_shown_value_at_frame(edited_animation(), document_part_weights(), shown_frame, name, value);
     } else {
@@ -6616,7 +6616,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   function put_animations_in_document(animations: readonly DocumentAnimation[]): void {
     tablet_document.animations.splice(0, tablet_document.animations.length, ...animations);
   }
-  // Every edit of the animations but a slider's drag. The stored document is at rest while the
+  // Every edit of the animations but the drag of a number. The stored document is at rest while the
   // panel is open, so the step holds the animations alone. `next_marked_pose`: the box to mark
   // after it (refresh_pose_panel shows its pose). Loops that play start again, all together.
   function edit_animations(label: string, animations: readonly DocumentAnimation[], next_marked_pose: number | null): void {
@@ -6690,7 +6690,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       }
     }
     const marked_pose = marked_pose_index === null ? null : poses_of_animation(animation)[marked_pose_index];
-    const shows_marked_pose = marked_pose !== null && !animation_playback.animation_play_is_on && !sliders_change_only_this_frame;
+    const shows_marked_pose = marked_pose !== null && !animation_playback.animation_play_is_on && !pose_fields_change_only_this_frame;
     const differences = placed_differences(animation);
     const animations_with_poses = indexes_of_animations_with_poses();
     show_pose_panel_state({
@@ -6710,7 +6710,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       part_weights: document_part_weights(),
       previous_pose_values: pose_values_beside_marked_pose("previous"),
       next_pose_values: pose_values_beside_marked_pose("next"),
-      changes_only_this_frame: sliders_change_only_this_frame,
+      changes_only_this_frame: pose_fields_change_only_this_frame,
       frames_with_difference: [...new Set(differences.map(({ frame }) => frame))].sort((a, b) => a - b),
       values_with_difference: differences.filter(({ frame }) => frame === shown_frame).map(({ difference }) => difference.pose_value),
     });

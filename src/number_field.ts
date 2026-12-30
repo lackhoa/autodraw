@@ -1,0 +1,80 @@
+// A number that is dragged sideways to change it, in whole steps. How far a drag goes does not
+// depend on how wide the field is, and the drag may leave the field. The bar behind the number
+// shows where it is between its smallest and largest value.
+
+const PIXELS_PER_STEP = 4;
+
+export type NumberFieldSettings = {
+  name: string;
+  title: string;
+  min: number;
+  max: number;
+  on_pressed: () => void;
+  // Each time the drag changes the number.
+  on_dragged: (value: number) => void;
+  on_released: () => void;
+};
+
+export type NumberField = {
+  element: HTMLElement;
+  // `text`: how the value reads, with its unit. The value may lie between two steps.
+  show_value: (value: number, text: string) => void;
+  set_is_enabled: (is_enabled: boolean) => void;
+};
+
+type NumberFieldDrag = { start_x: number; start_value: number; current_value: number };
+
+export function create_number_field({ name, title, min, max, on_pressed, on_dragged, on_released }: NumberFieldSettings): NumberField {
+  const element = document.createElement("div");
+  element.className = "number_field";
+  element.title = `${title}; drag sideways to change`;
+  const bar = document.createElement("div");
+  bar.className = "number_field_bar";
+  const name_text = document.createElement("span");
+  name_text.textContent = name;
+  const value_text = document.createElement("output");
+  element.append(bar, name_text, value_text);
+
+  let shown_value = min;
+  let is_enabled = true;
+  let drag: NumberFieldDrag | null = null;
+
+  function dragged_value({ start_x, start_value }: NumberFieldDrag, client_x: number): number {
+    const step_count = Math.trunc((client_x - start_x) / PIXELS_PER_STEP);
+    if (step_count === 0) return start_value;
+    return Math.min(Math.max(Math.round(start_value + step_count), min), max);
+  }
+
+  element.addEventListener("pointerdown", (event) => {
+    if (!is_enabled || !event.isPrimary || event.button !== 0) return;
+    element.setPointerCapture(event.pointerId);
+    on_pressed(); // may show another value: a playing loop stops
+    drag = { start_x: event.clientX, start_value: shown_value, current_value: shown_value };
+  });
+  element.addEventListener("pointermove", (event) => {
+    if (drag === null) return;
+    const value = dragged_value(drag, event.clientX);
+    if (value === drag.current_value) return;
+    drag.current_value = value;
+    on_dragged(value);
+  });
+  // Comes after every end of a drag, a cancelled one included.
+  element.addEventListener("lostpointercapture", () => {
+    if (drag === null) return;
+    drag = null;
+    on_released();
+  });
+
+  return {
+    element,
+    show_value: (value, text) => {
+      shown_value = value;
+      bar.style.width = `${((value - min) / (max - min)) * 100}%`;
+      value_text.textContent = text;
+    },
+    set_is_enabled: (next_is_enabled) => {
+      is_enabled = next_is_enabled;
+      element.classList.toggle("is_disabled", !is_enabled);
+    },
+  };
+}
