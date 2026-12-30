@@ -66,14 +66,16 @@ async function open_page_without_saving(browser, link, viewport) {
   return page;
 }
 
-// For each new pose: the video frame it starts at. Frames in between hold it.
-function first_frames_of_poses(animations, frame_count, frames_per_second) {
+// For each new picture: the video frame it starts at. Frames in between hold it. A loop with moves or
+// differences (src/animation_moves.ts) can change in each of its frames, any other only at its keys.
+function first_frames_of_pictures(animations, frame_count, frames_per_second) {
   const first_frames = [];
   let last_pose = null;
   for (let frame = 0; frame < frame_count; frame++) {
     const seconds = (frame / frames_per_second) + AFTER_FRAME_START_MS / 1000;
     const values = animations.flatMap((animation) => {
       const frame_in_loop = Math.floor(seconds * animation.frames_per_second) % animation.frame_count;
+      if (animation.pose_moves !== undefined || animation.pose_differences !== undefined) return [frame_in_loop];
       return animation.tracks.map((track) => track.keys.findLast((key) => key.frame <= frame_in_loop)?.value);
     });
     const pose = JSON.stringify(values);
@@ -191,7 +193,7 @@ async function main() {
     const output_path = path.resolve(wanted_output_path ?? path.join(videos_folder, `${document_name}-${frames_per_second}-fps.mp4`));
     fs.mkdirSync(path.dirname(output_path), { recursive: true });
 
-    const first_frames = first_frames_of_poses(animations, frame_count, frames_per_second);
+    const first_frames = first_frames_of_pictures(animations, frame_count, frames_per_second);
     console.log(`${document_name}: ${frame_count} frames, ${first_frames.length} pictures to draw`);
     const loop_started_at_ms = await restart_loops(page);
     const pictures = [];
