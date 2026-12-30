@@ -31,6 +31,8 @@ const SELECTION_PARAMETERS = ["stroke", "side", "select_layer", "strokes", "patc
 const CHECK_SIZE = { width: 400, height: 250 };
 const CHECKED_NEIGHBOUR_COUNT = 3; // pictures before and after the wanted one
 const LARGEST_COMPRESSION_DIFFERENCE = 1.5; // mean, of 255 gray levels
+// Compression can bring a frame this much closer to a neighbour that is almost the same picture.
+const LARGEST_LEAD_OF_NEIGHBOUR = 0.003; // mean, of 255 gray levels
 // H.264 takes only even sizes: an odd last row or column goes.
 const VIDEO_FORMAT_FILTER = "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
 
@@ -162,7 +164,7 @@ function mean_difference(a, b) {
   return sum / a.length;
 }
 
-// Throws unless each frame of the file is most like the picture it should show.
+// Throws when a frame of the file is clearly more like a neighbour of the picture it should show, or like none.
 async function check_video(output_path, pictures, first_frames, frame_count) {
   const wanted_pictures = [];
   await small_gray_pictures(["-f", "image2pipe", "-c:v", "png", "-i", "-"], pictures, (picture) => wanted_pictures.push(Buffer.from(picture)));
@@ -174,7 +176,8 @@ async function check_video(output_path, pictures, first_frames, frame_count) {
     const difference = mean_difference(picture, wanted_pictures[wanted]);
     const neighbours = wanted_pictures.slice(Math.max(0, wanted - CHECKED_NEIGHBOUR_COUNT), wanted + CHECKED_NEIGHBOUR_COUNT + 1);
     const smallest_difference = Math.min(...neighbours.map((neighbour) => mean_difference(picture, neighbour)));
-    if (difference > smallest_difference || difference > LARGEST_COMPRESSION_DIFFERENCE) wrong_frames.push(frame);
+    const neighbour_is_closer = difference - smallest_difference > LARGEST_LEAD_OF_NEIGHBOUR;
+    if (neighbour_is_closer || difference > LARGEST_COMPRESSION_DIFFERENCE) wrong_frames.push(frame);
     frame++;
   });
   if (frame !== frame_count) throw new Error(`the video has ${frame} frames, not ${frame_count}`);
