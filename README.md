@@ -16,7 +16,7 @@ cd autodraw && npm ci
 npm run dev
 ```
 
-Then open <http://localhost:5174>. A good first page is [the skull](http://localhost:5174/draw/?page=z-anatomy-man-skull-draw): drag to turn it.
+Then open <http://localhost:5174>. A good first page is [the skull](http://localhost:5174/draw/?page=z-anatomy-man-skull-draw&pivot=0.03,0.02,0&yaw=0.6&pitch=0.25&dist=0.6): drag to turn it.
 
 ## What is interesting inside
 
