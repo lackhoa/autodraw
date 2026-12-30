@@ -49,9 +49,8 @@
 //                                    "Saved on the PC: <folder_name>/<file name>"
 //   POST /api/animation-video     -> body = AnimationVideoRequest (src/video_player.ts); runs
 //                                    export_video.mjs on this server's own page and answers with
-//                                    the MP4, also kept as
-//                                    tmp/videos/<document>-<loop>-<fps>-fps.mp4; 409 while
-//                                    another one is made
+//                                    the MP4, also kept as tmp/videos/<document>-<loop>.mp4;
+//                                    409 while another one is made
 // A document's `revision` is the SHA-256 of its file's bytes: computed here only, never
 // written to disk, and compared for equality only. A bone part's revision is the SHA-256 of
 // the part's document as JSON (the camera left out: the main model's camera is not the page's).
@@ -871,7 +870,7 @@ function make_animation_video(video_request: AnimationVideoRequest, port: number
   link.search = video_request.view_query;
   // The plain sketchpad's address does not say which document it shows.
   if (!link.searchParams.has("page")) link.searchParams.set("document", video_request.document_name);
-  const output_path = path.join(videos_directory, `${video_request.document_name}-${video_request.loop_name}-${video_request.frames_per_second}-fps.mp4`);
+  const output_path = path.join(videos_directory, `${video_request.document_name}-${video_request.loop_name}.mp4`);
   const script_arguments = [
     path.join(tablet_directory, "export_video.mjs"), link.href, String(video_request.seconds),
     "--fps", String(video_request.frames_per_second), "--out", output_path,
