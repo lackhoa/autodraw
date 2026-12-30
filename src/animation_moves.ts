@@ -6,13 +6,14 @@
 // A move takes frames only from the hold before it, so it never shifts anything in time.
 //
 // Last of all come the differences, which the user added by hand to single frames, a key's own too.
-import type { AnimationKey, AnimationPoseBox, AnimationPoseValues, AnimationTrack, DocumentAnimation } from "./animation";
-import { pose_box_index_at_frame, pose_boxes_of_animation } from "./animation";
+import type { AnimationKey, AnimationPoseBox, AnimationTrack, DocumentAnimation, PoseRow, PoseValueName } from "./animation";
+import { POSE_ROWS, ROW_OF_POSE_VALUE, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
 
 export type MoveKind = "hold_then_jump" | "even" | "slow_start" | "slow_start_and_end";
 
-// How she gets into the pose that starts at `frame`. It counts for the values with a key there.
+// How she gets into the pose of `row` that starts at `frame`. It counts for the values with a key there.
 export type PoseMove = {
+  row: PoseRow;
   frame: number;
   kind: MoveKind;
   move_frame_count: number; // between the two keys; hold_then_jump has none
@@ -22,14 +23,15 @@ export type PoseMove = {
   overshoot_fraction: number;
 };
 
-export type PoseMoveSettings = Omit<PoseMove, "frame">;
+export type PoseMoveSettings = Omit<PoseMove, "row" | "frame">;
 
 // What the user added by hand to one value in one frame. It belongs to a pose and keeps its distance
 // from it.
 export type PoseDifference = {
+  row: PoseRow; // of `pose_value` (ROW_OF_POSE_VALUE)
   pose_frame: number; // the first frame of its pose
   frame_offset: number; // from there; negative = in the wind-up or the move into the pose
-  pose_value: keyof AnimationPoseValues;
+  pose_value: PoseValueName;
   added_value: number;
 };
 
@@ -59,8 +61,8 @@ type MovedValue = {
   max: number;
 };
 
-// The values that move. The others (the moved shape, the ball) hold and jump whatever the pose says.
-const MOVED_VALUES: Partial<Record<keyof AnimationPoseValues, MovedValue>> = {
+// The values that move. The others (the ball's) hold and jump whatever the pose says.
+const MOVED_VALUES: Partial<Record<PoseValueName, MovedValue>> = {
   head_yaw_turns: { body_part: "head", min: -Infinity, max: Infinity },
   head_nod_turns: { body_part: "head", min: -Infinity, max: Infinity },
   head_roll_turns: { body_part: "head", min: -Infinity, max: Infinity },
@@ -93,8 +95,8 @@ export function overshoot_swing(part_weight: PartWeight, seconds: number): numbe
   return kicked(seconds) / furthest;
 }
 
-function pose_move_at_frame(animation: DocumentAnimation, frame: number): PoseMoveSettings {
-  return animation.pose_moves?.find((move) => move.frame === frame) ?? HOLD_THEN_JUMP;
+function pose_move_at_frame(animation: DocumentAnimation, row: PoseRow, frame: number): PoseMoveSettings {
+  return animation.pose_moves?.find((move) => move.row === row && move.frame === frame) ?? HOLD_THEN_JUMP;
 }
 
 // The frames that the wind-up and the move into a key take, out of `room`, the frames that the key
@@ -130,15 +132,16 @@ function key_stretch_at_frame(animation: DocumentAnimation, keys: readonly Anima
 // What the track shows at `frame`, a frame of the loop.
 export function moving_track_value_at_frame(animation: DocumentAnimation, track: AnimationTrack, part_weights: PartWeights, frame: number): number {
   const value = track_value_before_differences(animation, track, part_weights, frame);
+  if (track.pose_value === "moved_shape_mix") return value;
   const moved_value = MOVED_VALUES[track.pose_value];
   if (moved_value === undefined) return value;
   const added_value = value_added_by_differences(animation, track.pose_value, frame);
   return Math.min(moved_value.max, Math.max(moved_value.min, value + added_value));
 }
 
-function value_added_by_differences(animation: DocumentAnimation, pose_value: keyof AnimationPoseValues, frame: number): number {
+function value_added_by_differences(animation: DocumentAnimation, pose_value: PoseValueName, frame: number): number {
   let added_value = 0;
-  for (const placed of placed_differences(animation)) {
+  for (const placed of placed_differences_of_row(animation, ROW_OF_POSE_VALUE[pose_value])) {
     if (placed.frame === frame && placed.difference.pose_value === pose_value) added_value += placed.difference.added_value;
   }
   return added_value;
@@ -149,11 +152,13 @@ export function track_value_before_differences(animation: DocumentAnimation, tra
   // Before the first key a value is at rest.
   if (track.keys.length === 0 || frame < track.keys[0].frame) return 0;
   const { value_before, key, next_key, held_frame_count } = key_stretch_at_frame(animation, track.keys, frame);
+  if (track.pose_value === "moved_shape_mix") return key.value;
   const moved_value = MOVED_VALUES[track.pose_value];
+  const row = ROW_OF_POSE_VALUE[track.pose_value];
   const frames_after_key = frame - key.frame;
   if (moved_value === undefined || animation.pose_moves === undefined || frames_after_key === 0) return key.value;
 
-  const next_move = pose_move_at_frame(animation, next_key.frame);
+  const next_move = pose_move_at_frame(animation, row, next_key.frame);
   const way = next_key.value - key.value;
   let taken: FramesBeforeKey = { wind_up_frame_count: 0, move_frame_count: 0 };
   if (way !== 0) taken = frames_before_key(next_move, held_frame_count - 1);
@@ -170,20 +175,20 @@ export function track_value_before_differences(animation: DocumentAnimation, tra
     const share_of_time = (frames_after_key - first_wind_up_frame + 1) / wind_up_frame_count;
     return key.value + (wound_up_value - key.value) * Math.sin((share_of_time * Math.PI) / 2);
   }
-  const { overshoot_fraction } = pose_move_at_frame(animation, key.frame);
+  const { overshoot_fraction } = pose_move_at_frame(animation, row, key.frame);
   const swing = overshoot_swing(part_weights[moved_value.body_part], frames_after_key / animation.frames_per_second);
   const fade = Math.min(1, (first_wind_up_frame - frames_after_key) / OVERSHOOT_FADE_FRAME_COUNT);
   return key.value + overshoot_fraction * (key.value - value_before) * swing * fade;
 }
 
-// The frames that the wind-up and the move into the pose at `pose_frame` take: the most of all the
+// The frames that the wind-up and the move into the pose of `row` at `pose_frame` take: the most of all the
 // values that move there. `room`: the frames they could take. Null: no value moves into that pose.
 export type FramesBeforePose = FramesBeforeKey & { room: number };
 
-export function frames_before_pose(animation: DocumentAnimation, pose_frame: number): FramesBeforePose | null {
-  const move = pose_move_at_frame(animation, pose_frame);
+export function frames_before_pose(animation: DocumentAnimation, row: PoseRow, pose_frame: number): FramesBeforePose | null {
+  const move = pose_move_at_frame(animation, row, pose_frame);
   let most: FramesBeforePose | null = null;
-  for (const track of animation.tracks) {
+  for (const track of tracks_of_row(animation, row)) {
     if (MOVED_VALUES[track.pose_value] === undefined) continue;
     const index = track.keys.findIndex((key) => key.frame === pose_frame);
     if (index === -1) continue;
@@ -197,8 +202,8 @@ export function frames_before_pose(animation: DocumentAnimation, pose_frame: num
 }
 
 // How far before its first frame the wind-up and the move into a pose begin.
-function frame_count_before_pose(animation: DocumentAnimation, pose_frame: number): number {
-  const frames = frames_before_pose(animation, pose_frame);
+function frame_count_before_pose(animation: DocumentAnimation, row: PoseRow, pose_frame: number): number {
+  const frames = frames_before_pose(animation, row, pose_frame);
   if (frames === null) return 0;
   return frames.wind_up_frame_count + frames.move_frame_count;
 }
@@ -207,10 +212,15 @@ function frame_count_before_pose(animation: DocumentAnimation, pose_frame: numbe
 export type PlacedDifference = { difference: PoseDifference; frame: number };
 
 export function placed_differences(animation: DocumentAnimation): PlacedDifference[] {
+  return POSE_ROWS.flatMap((row) => placed_differences_of_row(animation, row));
+}
+
+export function placed_differences_of_row(animation: DocumentAnimation, row: PoseRow): PlacedDifference[] {
   if (animation.pose_differences === undefined) return [];
-  const boxes = pose_boxes_of_animation(animation);
+  const boxes = pose_boxes_of_row(animation, row);
   const placed: PlacedDifference[] = [];
   for (const difference of animation.pose_differences) {
+    if (difference.row !== row) continue;
     const frame = frame_of_difference(animation, boxes, difference);
     if (frame !== null) placed.push({ difference, frame });
   }
@@ -228,20 +238,21 @@ function frame_of_difference(animation: DocumentAnimation, boxes: readonly Anima
   const box_before = boxes.at(pose_index - 1)!;
   const frames_back = -difference.frame_offset;
   const is_in_box_before = frames_back <= box_before.last_frame - box_before.first_frame;
-  if (!is_in_box_before && frames_back > frame_count_before_pose(animation, difference.pose_frame)) return null;
+  if (!is_in_box_before && frames_back > frame_count_before_pose(animation, difference.row, difference.pose_frame)) return null;
   return (frame + animation.frame_count) % animation.frame_count;
 }
 
-// Which of `boxes` (pose_boxes_of_animation) a difference at this frame belongs to: the pose that
+// Which pose of the row a difference at this frame belongs to: the pose that
 // starts there, else the next pose whose wind-up or move covers the frame, else the one it is held in.
-export function pose_index_of_difference_at_frame(animation: DocumentAnimation, boxes: readonly AnimationPoseBox[], frame: number): number {
+export function pose_index_of_difference_at_frame(animation: DocumentAnimation, row: PoseRow, frame: number): number {
+  const boxes = pose_boxes_of_row(animation, row);
   const box_index = pose_box_index_at_frame(boxes, frame);
   if (box_index === -1 || boxes[box_index].first_frame === frame) return box_index;
   for (let i = 1; i < boxes.length; i++) {
     const next_index = (box_index + i) % boxes.length;
     const next_frame = boxes[next_index].first_frame;
     const frames_until_next = (next_frame - frame + animation.frame_count) % animation.frame_count;
-    if (frames_until_next <= frame_count_before_pose(animation, next_frame)) return next_index;
+    if (frames_until_next <= frame_count_before_pose(animation, row, next_frame)) return next_index;
   }
   return box_index;
 }

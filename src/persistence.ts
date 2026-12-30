@@ -3,6 +3,7 @@
 // document); localStorage is only a crash buffer bridging reloads while the
 // server is unreachable. Debounced autosave, no save button.
 
+import { animation_with_rows } from "./animation_older_files";
 import { OrbitCamera } from "./camera";
 import { ALWAYS_DRAWN_FACING_WITHIN_TURNS, SKULL_BONE_ID, Stroke, StrokeWidths, TabletDocument, Vertex, add_patch, fallback_perpendicular, skull_bone, stroke_handles_from_control_points } from "./document";
 import { drop_unused_patch_strokes } from "./patch";
@@ -444,7 +445,7 @@ export function apply_document_state(json: string, tablet_document: TabletDocume
   // Files saved before spheres carry no `spheres` key: no spheres.
   tablet_document.spheres.push(...(parsed.document.spheres ?? []));
   // Files saved before animations carry no `animations` key: no loops.
-  tablet_document.animations.push(...(parsed.document.animations ?? []));
+  tablet_document.animations.push(...(parsed.document.animations ?? []).map(animation_with_rows));
   if (parsed.document.pose_rig !== undefined) tablet_document.pose_rig = parsed.document.pose_rig;
   if (parsed.document.part_weights !== undefined) tablet_document.part_weights = parsed.document.part_weights;
   for (const loft of parsed.document.lofts ?? []) add_patch(tablet_document, [loft.stroke_a, loft.stroke_b]);

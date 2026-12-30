@@ -2,62 +2,66 @@
 // `animations`, as plain data: nothing here touches the page, the drawing or the history. Every
 // function returns new animations and leaves the given ones as they are.
 //
-// An animation is edited as a list of poses and written back as tracks and pose moves (animation.ts).
-// In each pose a value is either set, exact in the pose's first frame, or it runs through from the
-// pose before. All values are set in the first pose.
+// One row of an animation is edited as a list of poses and written back as tracks and pose moves
+// (animation.ts). In each pose a value of the row is either set, exact in the pose's first frame, or
+// it runs through from the pose before. All values of the row are set in its first pose.
+// An edit of a row leaves the other rows and the length of the animation as they are. Only
+// animation_with_length_of_all_rows changes the length.
 // The moved shape is not part of a pose: its tracks stay as they are.
-import { AnimationKey, AnimationLoopPart, AnimationPoseValues, AnimationTrack, DocumentAnimation, POSE_VALUES_AT_REST, animation_has_poses, held_pose_values_at_frame, pose_boxes_of_animation } from "./animation";
-import { HOLD_THEN_JUMP, PartWeights, PlacedDifference, PoseDifference, PoseMove, PoseMoveSettings, moving_track_value_at_frame, placed_differences, pose_index_of_difference_at_frame, track_value_before_differences } from "./animation_moves";
+import { AnimationKey, AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, AnimationTrack, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, animation_has_poses, held_pose_values_at_frame, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
+import { HOLD_THEN_JUMP, PartWeights, PlacedDifference, PoseDifference, PoseMove, PoseMoveSettings, moving_track_value_at_frame, placed_differences_of_row, pose_index_of_difference_at_frame, track_value_before_differences } from "./animation_moves";
 
-export type PoseValueName = keyof AnimationPoseValues;
-
+// A pose of one row.
 export type AnimationPose = {
   held_frame_count: number;
-  pose_values: AnimationPoseValues; // all of them, also the ones that run through
+  // What holds at its first frame, also what runs through. An edit writes only the values of its row.
+  pose_values: AnimationPoseValues;
   set_values: PoseValueName[];
   move: PoseMoveSettings; // how she gets into this pose
-  differences: Omit<PoseDifference, "pose_frame">[];
+  differences: Omit<PoseDifference, "row" | "pose_frame">[];
 };
-
-const ALL_POSE_VALUES = (Object.keys(POSE_VALUES_AT_REST) as PoseValueName[]).filter((name) => name !== "moved_shape_mix");
 
 const NEW_ANIMATION_FRAME_COUNT = 12;
 const NEW_ANIMATION_FRAMES_PER_SECOND = 12;
 // A value of a slider is stored with this many decimals: 10 / 360 has no end.
 const STORED_DECIMALS = 6;
-// The length of a pose added while none is marked.
-export const NEW_POSE_FRAME_COUNT = 3;
 
-export function poses_of_animation(animation: DocumentAnimation): AnimationPose[] {
-  return pose_boxes_of_animation(animation).map((box, i) => ({
-    held_frame_count: box.last_frame - box.first_frame + 1,
+function pose_values_of_row(row: PoseRow): PoseValueName[] {
+  return (Object.keys(ROW_OF_POSE_VALUE) as PoseValueName[]).filter((name) => ROW_OF_POSE_VALUE[name] === row);
+}
+
+export function poses_of_row(animation: DocumentAnimation, row: PoseRow): AnimationPose[] {
+  return pose_boxes_of_row(animation, row).map((box, i) => ({
+    held_frame_count: frame_count_of_box(box),
     pose_values: held_pose_values_at_frame(animation, box.first_frame),
-    set_values: i === 0 ? [...ALL_POSE_VALUES] : pose_values_with_key_at(animation, box.first_frame),
-    move: move_into_pose_at(animation, box.first_frame),
-    differences: differences_of_pose_at(animation, box.first_frame),
+    set_values: i === 0 ? pose_values_of_row(row) : pose_values_with_key_at(animation, row, box.first_frame),
+    move: move_into_pose_at(animation, row, box.first_frame),
+    differences: differences_of_pose_at(animation, row, box.first_frame),
   }));
+}
+
+function frame_count_of_box(box: AnimationPoseBox): number {
+  return box.last_frame - box.first_frame + 1;
 }
 
 export function value_with_stored_decimals(value: number): number {
   return Number(value.toFixed(STORED_DECIMALS)) + 0; // + 0: -0 becomes 0
 }
 
-function differences_of_pose_at(animation: DocumentAnimation, pose_frame: number): AnimationPose["differences"] {
-  const differences = (animation.pose_differences ?? []).filter((difference) => difference.pose_frame === pose_frame);
-  return differences.map(({ pose_frame: _pose_frame, ...difference }) => difference);
+function differences_of_pose_at(animation: DocumentAnimation, row: PoseRow, pose_frame: number): AnimationPose["differences"] {
+  const differences = (animation.pose_differences ?? []).filter((difference) => difference.row === row && difference.pose_frame === pose_frame);
+  return differences.map(({ row: _row, pose_frame: _pose_frame, ...difference }) => difference);
 }
 
-function pose_values_with_key_at(animation: DocumentAnimation, frame: number): PoseValueName[] {
-  return ALL_POSE_VALUES.filter((name) => {
-    const track = animation.tracks.find((candidate) => candidate.pose_value === name);
-    return track !== undefined && track.keys.some((key) => key.frame === frame);
-  });
+function pose_values_with_key_at(animation: DocumentAnimation, row: PoseRow, frame: number): PoseValueName[] {
+  const tracks_with_key = tracks_of_row(animation, row).filter((track) => track.keys.some((key) => key.frame === frame));
+  return tracks_with_key.map((track) => track.pose_value);
 }
 
-function move_into_pose_at(animation: DocumentAnimation, frame: number): PoseMoveSettings {
-  const pose_move = animation.pose_moves?.find((move) => move.frame === frame);
+function move_into_pose_at(animation: DocumentAnimation, row: PoseRow, frame: number): PoseMoveSettings {
+  const pose_move = animation.pose_moves?.find((move) => move.row === row && move.frame === frame);
   if (pose_move === undefined) return { ...HOLD_THEN_JUMP };
-  const { frame: _frame, ...settings } = pose_move;
+  const { row: _row, frame: _frame, ...settings } = pose_move;
   return settings;
 }
 
@@ -65,10 +69,10 @@ function is_hold_then_jump(move: PoseMoveSettings): boolean {
   return (Object.keys(HOLD_THEN_JUMP) as (keyof PoseMoveSettings)[]).every((name) => move[name] === HOLD_THEN_JUMP[name]);
 }
 
-// The animation with these poses in place of its own. Only the values set in a pose are written.
-// The animation keeps the tracks it has and gets one for each other value that is not 0 in the first
-// pose, is set in a later one or has a difference, and always one for the turn of the head: an animation with poses has it.
-export function animation_with_poses_replaced(animation: DocumentAnimation, poses: readonly AnimationPose[]): DocumentAnimation {
+// The animation with these poses in the row in place of its own. Only the values set in a pose are
+// written. The row keeps the tracks it has and gets one for each other value that is not 0 in the
+// first pose, is set in a later one or has a difference.
+export function animation_with_row_replaced(animation: DocumentAnimation, row: PoseRow, poses: readonly AnimationPose[]): DocumentAnimation {
   const first_frames: number[] = [];
   let frame_count = 0;
   for (const pose of poses) {
@@ -76,16 +80,18 @@ export function animation_with_poses_replaced(animation: DocumentAnimation, pose
     frame_count += pose.held_frame_count;
   }
 
+  const names_in_row = pose_values_of_row(row);
   const pose_values_with_track = animation.tracks.map((track) => track.pose_value);
-  for (const name of ALL_POSE_VALUES) {
+  for (const name of names_in_row) {
     if (pose_values_with_track.includes(name)) continue;
     const is_set_later = poses.some((pose, i) => i > 0 && pose.set_values.includes(name));
     const has_difference = poses.some((pose) => pose.differences.some((difference) => difference.pose_value === name));
-    if (name === "head_yaw_turns" || poses[0].pose_values[name] !== 0 || is_set_later || has_difference) pose_values_with_track.push(name);
+    if (poses[0].pose_values[name] !== 0 || is_set_later || has_difference) pose_values_with_track.push(name);
   }
 
   const tracks: AnimationTrack[] = pose_values_with_track.map((name) => {
-    if (name === "moved_shape_mix") return animation.tracks.find((track) => track.pose_value === name)!;
+    const is_in_row = name !== "moved_shape_mix" && names_in_row.includes(name);
+    if (!is_in_row) return animation.tracks.find((track) => track.pose_value === name)!;
     const keys: AnimationKey[] = [];
     for (const [i, pose] of poses.entries()) {
       if (i === 0 || pose.set_values.includes(name)) keys.push({ frame: first_frames[i], value: pose.pose_values[name] });
@@ -93,12 +99,15 @@ export function animation_with_poses_replaced(animation: DocumentAnimation, pose
     return { pose_value: name, keys };
   });
 
-  const pose_moves: PoseMove[] = [];
+  const pose_moves: PoseMove[] = (animation.pose_moves ?? []).filter((move) => move.row !== row);
   for (const [i, pose] of poses.entries()) {
     const has_key = i === 0 || pose.set_values.length > 0;
-    if (!has_key || !is_hold_then_jump(pose.move)) pose_moves.push({ frame: first_frames[i], ...pose.move });
+    if (!has_key || !is_hold_then_jump(pose.move)) pose_moves.push({ row, frame: first_frames[i], ...pose.move });
   }
-  const pose_differences = poses.flatMap((pose, i) => pose.differences.map((difference) => ({ pose_frame: first_frames[i], ...difference })));
+  pose_moves.sort((a, b) => a.frame - b.frame || POSE_ROWS.indexOf(a.row) - POSE_ROWS.indexOf(b.row));
+  const differences_of_other_rows = (animation.pose_differences ?? []).filter((difference) => difference.row !== row);
+  const differences_of_row = poses.flatMap((pose, i) => pose.differences.map((difference) => ({ row, pose_frame: first_frames[i], ...difference })));
+  const pose_differences = [...differences_of_other_rows, ...differences_of_row];
   const { pose_moves: _pose_moves, ...animation_without_moves } = animation;
   const animation_with_tracks = { ...animation_without_moves, frame_count, tracks };
   if (pose_moves.length === 0) return animation_with_differences(animation_with_tracks, pose_differences);
@@ -122,18 +131,18 @@ function animation_without_these_differences(animation: DocumentAnimation, remov
 
 // Takes away everything that was added to the value in this frame.
 export function animation_without_difference_at_frame(animation: DocumentAnimation, frame: number, name: PoseValueName): DocumentAnimation {
-  const removed = placed_differences(animation).filter((placed) => placed.frame === frame && placed.difference.pose_value === name);
+  const removed = placed_differences_of_row(animation, ROW_OF_POSE_VALUE[name]).filter((placed) => placed.frame === frame && placed.difference.pose_value === name);
   return animation_without_these_differences(animation, removed);
 }
 
-// A difference for this frame, of the pose that the frame belongs to.
-function difference_at_frame(animation: DocumentAnimation, frame: number, pose_value: PoseValueName, added_value: number): PoseDifference {
-  const boxes = pose_boxes_of_animation(animation);
-  const box = boxes[pose_index_of_difference_at_frame(animation, boxes, frame)];
+// A difference for this frame, of the pose of its row that the frame belongs to.
+export function difference_at_frame(animation: DocumentAnimation, frame: number, pose_value: PoseValueName, added_value: number): PoseDifference {
+  const row = ROW_OF_POSE_VALUE[pose_value];
+  const box = pose_boxes_of_row(animation, row)[pose_index_of_difference_at_frame(animation, row, frame)];
   let frame_offset = frame - box.first_frame;
   // The wind-up and the move into the first pose are the last frames of the loop.
   if (frame > box.last_frame) frame_offset -= animation.frame_count;
-  return { pose_frame: box.first_frame, frame_offset, pose_value, added_value };
+  return { row, pose_frame: box.first_frame, frame_offset, pose_value, added_value };
 }
 
 // The value shows as `value` in this one frame. The poses and moves stay as they are.
@@ -145,14 +154,15 @@ export function animation_with_shown_value_at_frame(animation: DocumentAnimation
   const added_value = value_with_stored_decimals(value - track_value_before_differences(animation_without_it, track, part_weights, frame));
   const difference = difference_at_frame(animation, frame, name, added_value);
   const animation_with_it = animation_with_differences(animation_without_it, [...(animation_without_it.pose_differences ?? []), difference]);
-  return animation_with_poses_replaced(animation_with_it, poses_of_animation(animation_with_it)); // a value without a track gets one
+  return animation_with_row_replaced(animation_with_it, difference.row, poses_of_row(animation_with_it, difference.row)); // a value without a track gets one
 }
 
-// Sets the value in this pose. It runs through into the poses after it, up to the next one that sets it.
+// Sets the value in this pose of its row. It runs through into the poses after it, up to the next one that sets it.
 export function animation_with_pose_value(animation: DocumentAnimation, pose_index: number, name: PoseValueName, value: number): DocumentAnimation {
-  const poses = poses_of_animation(animation);
+  const row = ROW_OF_POSE_VALUE[name];
+  const poses = poses_of_row(animation, row);
   set_value_in_pose(poses[pose_index], name, value);
-  return animation_with_poses_replaced(animation, poses);
+  return animation_with_row_replaced(animation, row, poses);
 }
 
 function set_value_in_pose(pose: AnimationPose, name: PoseValueName, value: number): void {
@@ -162,65 +172,69 @@ function set_value_in_pose(pose: AnimationPose, name: PoseValueName, value: numb
 
 // The value is no longer set in this pose: it runs through from the pose before. Not for the first pose.
 export function animation_with_pose_value_let_go(animation: DocumentAnimation, pose_index: number, name: PoseValueName): DocumentAnimation {
-  const poses = poses_of_animation(animation);
+  const row = ROW_OF_POSE_VALUE[name];
+  const poses = poses_of_row(animation, row);
   poses[pose_index].set_values = poses[pose_index].set_values.filter((set_name) => set_name !== name);
-  return animation_with_poses_replaced(animation, poses);
+  return animation_with_row_replaced(animation, row, poses);
 }
 
-export function animation_with_pose_move(animation: DocumentAnimation, pose_index: number, move: PoseMoveSettings): DocumentAnimation {
-  const poses = poses_of_animation(animation);
+export function animation_with_pose_move(animation: DocumentAnimation, row: PoseRow, pose_index: number, move: PoseMoveSettings): DocumentAnimation {
+  const poses = poses_of_row(animation, row);
   poses[pose_index].move = move;
-  return animation_with_poses_replaced(animation, poses);
+  return animation_with_row_replaced(animation, row, poses);
 }
 
-// A pose with these values, to put after `previous_pose`: only the ones that differ there are set.
-export function pose_with_values_after(previous_pose: AnimationPose, held_frame_count: number, pose_values: AnimationPoseValues): AnimationPose {
-  const set_values = ALL_POSE_VALUES.filter((name) => pose_values[name] !== previous_pose.pose_values[name]);
-  return { held_frame_count, pose_values, set_values, move: { ...HOLD_THEN_JUMP }, differences: [] };
+// Whether a new pose can start at this frame: none does yet.
+export function pose_can_start_at_frame(boxes: readonly AnimationPoseBox[], frame: number): boolean {
+  return !boxes.some((box) => box.first_frame === frame);
 }
 
-// The new pose gets the place `pose_index`; the ones from there on come after it.
-export function animation_with_pose_inserted(animation: DocumentAnimation, pose_index: number, pose: AnimationPose): DocumentAnimation {
-  const poses = poses_of_animation(animation);
-  poses.splice(pose_index, 0, pose);
-  return animation_with_poses_replaced(animation, poses);
+// A new pose from this frame on, with the rest of the frames of the pose there. Every value runs
+// through into it, so the animation plays as before until one of the two is changed. The differences
+// in the frames of the old pose stay there, and go to the pose they then belong to.
+export function animation_with_pose_started(animation: DocumentAnimation, row: PoseRow, frame: number): DocumentAnimation {
+  const boxes = pose_boxes_of_row(animation, row);
+  const pose_index = pose_box_index_at_frame(boxes, frame);
+  const box = boxes[pose_index];
+  const placed_in_pose = placed_differences_of_row(animation, row).filter((placed) => placed.frame >= box.first_frame && placed.frame <= box.last_frame);
+  const poses = poses_of_row(animation_without_these_differences(animation, placed_in_pose), row);
+  const old_pose = poses[pose_index];
+  const new_pose: AnimationPose = { held_frame_count: box.last_frame - frame + 1, pose_values: { ...old_pose.pose_values }, set_values: [], move: { ...HOLD_THEN_JUMP }, differences: [] };
+  poses.splice(pose_index, 1, { ...old_pose, held_frame_count: frame - box.first_frame }, new_pose);
+  const animation_with_new_pose = animation_with_row_replaced(animation, row, poses);
+  const placed_again = placed_in_pose.map(({ difference, frame: placed_frame }) => difference_at_frame(animation_with_new_pose, placed_frame, difference.pose_value, difference.added_value));
+  return animation_with_differences(animation_with_new_pose, [...(animation_with_new_pose.pose_differences ?? []), ...placed_again]);
 }
 
-// A new pose of one frame after the pose `pose_index`, every value halfway to the pose that follows.
-// After the last pose the loop goes on with the first. The ball is held or not as in the pose before,
+// Whether the pose has a frame to give to an in-between, and another pose to be halfway to.
+export function pose_can_get_in_between(boxes: readonly AnimationPoseBox[], pose_index: number): boolean {
+  return boxes.length > 1 && frame_count_of_box(boxes[pose_index]) > 1;
+}
+
+// A new pose in the last frame of the pose `pose_index`, every value of the row halfway to the pose that
+// follows. After the last pose the loop goes on with the first. The ball is held or not as in the pose before,
 // and its height is halfway only between two poses in the air: a held ball has no height of its own.
-export function animation_with_in_between_inserted(animation: DocumentAnimation, pose_index: number): DocumentAnimation {
-  const poses = poses_of_animation(animation);
+export function animation_with_in_between(animation: DocumentAnimation, row: PoseRow, pose_index: number): DocumentAnimation {
+  const poses = poses_of_row(animation, row);
   const before = poses[pose_index].pose_values;
   const after = poses[(pose_index + 1) % poses.length].pose_values;
   const pose_values = { ...before };
-  for (const name of Object.keys(pose_values) as PoseValueName[]) pose_values[name] = (before[name] + after[name]) / 2;
+  for (const name of pose_values_of_row(row)) pose_values[name] = (before[name] + after[name]) / 2;
   pose_values.ball_is_held = before.ball_is_held;
   const ball_stays_in_the_air = before.ball_is_held === 0 && after.ball_is_held === 0;
   if (!ball_stays_in_the_air) pose_values.ball_height_above_floor = before.ball_height_above_floor;
-  return animation_with_pose_inserted(animation, pose_index + 1, pose_with_values_after(poses[pose_index], 1, pose_values));
+  const set_values = pose_values_of_row(row).filter((name) => pose_values[name] !== before[name]);
+  poses[pose_index].held_frame_count--;
+  poses.splice(pose_index + 1, 0, { held_frame_count: 1, pose_values, set_values, move: { ...HOLD_THEN_JUMP }, differences: [] });
+  return animation_with_row_replaced(animation, row, poses);
 }
 
-// The pose in two: the first is held for `first_frame_count` frames, the second for the rest, and
-// every value runs through into it. The animation plays as before until one of them is changed: the
-// differences in the frames of the pose stay there, and go to the pose they belong to after the cut.
-export function animation_with_pose_cut(animation: DocumentAnimation, pose_index: number, first_frame_count: number): DocumentAnimation {
-  const box = pose_boxes_of_animation(animation)[pose_index];
-  const placed_in_pose = placed_differences(animation).filter(({ frame }) => frame >= box.first_frame && frame <= box.last_frame);
-  const poses = poses_of_animation(animation_without_these_differences(animation, placed_in_pose));
-  const pose = poses[pose_index];
-  const second_pose = pose_with_values_after(pose, pose.held_frame_count - first_frame_count, { ...pose.pose_values });
-  poses.splice(pose_index, 1, { ...pose, held_frame_count: first_frame_count }, second_pose);
-  const cut_animation = animation_with_poses_replaced(animation, poses);
-  const placed_again = placed_in_pose.map(({ difference, frame }) => difference_at_frame(cut_animation, frame, difference.pose_value, difference.added_value));
-  return animation_with_differences(cut_animation, [...(cut_animation.pose_differences ?? []), ...placed_again]);
-}
-
-// The poses after it look as before: a value that ran through from it is now set in the next one.
-export function animation_without_pose(animation: DocumentAnimation, pose_index: number): DocumentAnimation {
-  const poses = poses_of_animation(animation);
+// Its frames go to the pose before it, those of the first pose to the one after it. The other poses
+// look as before: a value that ran through from it is now set in the next one.
+export function animation_without_pose(animation: DocumentAnimation, row: PoseRow, pose_index: number): DocumentAnimation {
+  const poses = poses_of_row(animation, row);
+  const deleted_pose = poses[pose_index];
   if (pose_index > 0 && pose_index < poses.length - 1) {
-    const deleted_pose = poses[pose_index];
     const pose_before = poses[pose_index - 1];
     const next_pose = poses[pose_index + 1];
     for (const name of deleted_pose.set_values) {
@@ -229,14 +243,45 @@ export function animation_without_pose(animation: DocumentAnimation, pose_index:
       if (ran_through && value !== pose_before.pose_values[name]) set_value_in_pose(next_pose, name, value);
     }
   }
+  const pose_with_its_frames = pose_index === 0 ? poses[1] : poses[pose_index - 1];
+  pose_with_its_frames.held_frame_count += deleted_pose.held_frame_count;
   poses.splice(pose_index, 1);
-  return animation_with_poses_replaced(animation, poses);
+  return animation_with_row_replaced(animation, row, poses);
 }
 
-export function animation_with_pose_length(animation: DocumentAnimation, pose_index: number, held_frame_count: number): DocumentAnimation {
-  const poses = poses_of_animation(animation);
-  poses[pose_index].held_frame_count = held_frame_count;
-  return animation_with_poses_replaced(animation, poses);
+// Whether the start of the pose after this one can move by a frame: each of the two keeps at least one.
+export function pose_end_can_move(boxes: readonly AnimationPoseBox[], pose_index: number, added_frames: 1 | -1): boolean {
+  if (pose_index === boxes.length - 1) return false;
+  const shortened_box = added_frames === 1 ? boxes[pose_index + 1] : boxes[pose_index];
+  return frame_count_of_box(shortened_box) > 1;
+}
+
+// The pose gets longer or shorter by a frame, and the next one the other way: only its start moves.
+export function animation_with_pose_end_moved(animation: DocumentAnimation, row: PoseRow, pose_index: number, added_frames: 1 | -1): DocumentAnimation {
+  const poses = poses_of_row(animation, row);
+  poses[pose_index].held_frame_count += added_frames;
+  poses[pose_index + 1].held_frame_count -= added_frames;
+  return animation_with_row_replaced(animation, row, poses);
+}
+
+// Whether all rows can lose a frame here: none of them has a pose of one frame.
+export function all_rows_can_lose_frame(animation: DocumentAnimation, frame: number): boolean {
+  return POSE_ROWS.every((row) => {
+    const boxes = pose_boxes_of_row(animation, row);
+    return frame_count_of_box(boxes[pose_box_index_at_frame(boxes, frame)]) > 1;
+  });
+}
+
+// In every row the pose at this frame gets longer or shorter by a frame, and all later ones move
+// along, so the rows stay in step.
+export function animation_with_length_of_all_rows(animation: DocumentAnimation, frame: number, added_frames: 1 | -1): DocumentAnimation {
+  let changed_animation = animation;
+  for (const row of POSE_ROWS) {
+    const poses = poses_of_row(animation, row);
+    poses[pose_box_index_at_frame(pose_boxes_of_row(animation, row), frame)].held_frame_count += added_frames;
+    changed_animation = animation_with_row_replaced(changed_animation, row, poses);
+  }
+  return changed_animation;
 }
 
 // The part of the loop that plays, after an edit (or its undo) made `before` into `after`: it keeps
@@ -247,13 +292,9 @@ export function loop_part_after_edit(loop_part: AnimationLoopPart, before: Docum
   const added_frame_count = after.frame_count - before.frame_count;
   if (added_frame_count === 0) return loop_part;
 
-  // The start of the first pose that differs, the same frame in both.
-  const poses_after = poses_of_animation(after);
-  let changed_frame = 0;
-  for (const [i, pose] of poses_of_animation(before).entries()) {
-    if (JSON.stringify(pose) !== JSON.stringify(poses_after[i])) break;
-    changed_frame += pose.held_frame_count;
-  }
+  // Every row has a pose that got longer or shorter. The change is in all of them, so not before
+  // the one that starts last.
+  const changed_frame = Math.max(...POSE_ROWS.map((row) => first_frame_of_changed_pose(before, after, row)));
 
   let { first_frame, last_frame } = loop_part;
   if (changed_frame < first_frame) first_frame = Math.max(0, first_frame + added_frame_count);
@@ -261,6 +302,13 @@ export function loop_part_after_edit(loop_part: AnimationLoopPart, before: Docum
   last_frame = Math.min(last_frame, after.frame_count - 1);
   if (last_frame < first_frame) return null;
   return { ...loop_part, first_frame, last_frame };
+}
+
+// The start of the first pose of the row with another length, the same frame in both.
+function first_frame_of_changed_pose(before: DocumentAnimation, after: DocumentAnimation, row: PoseRow): number {
+  const boxes_after = pose_boxes_of_row(after, row);
+  const changed_box = pose_boxes_of_row(before, row).find((box, i) => box.last_frame !== boxes_after[i]?.last_frame);
+  return changed_box?.first_frame ?? 0;
 }
 
 // `wanted_name`, or with the first number from 2 on that makes it unlike the others.
@@ -271,10 +319,10 @@ export function unused_animation_name(animations: readonly DocumentAnimation[], 
   return name;
 }
 
-// One pose at rest.
+// One pose at rest. The turn of the head has a track from the start: an animation without any has no poses.
 export function new_animation(name: string): DocumentAnimation {
-  const empty_animation: DocumentAnimation = { name, frames_per_second: NEW_ANIMATION_FRAMES_PER_SECOND, frame_count: 0, tracks: [] };
-  return animation_with_poses_replaced(empty_animation, [{ held_frame_count: NEW_ANIMATION_FRAME_COUNT, pose_values: { ...POSE_VALUES_AT_REST }, set_values: [...ALL_POSE_VALUES], move: { ...HOLD_THEN_JUMP }, differences: [] }]);
+  const tracks: AnimationTrack[] = [{ pose_value: "head_yaw_turns", keys: [{ frame: 0, value: 0 }] }];
+  return { name, frames_per_second: NEW_ANIMATION_FRAMES_PER_SECOND, frame_count: NEW_ANIMATION_FRAME_COUNT, tracks };
 }
 
 export function animations_with_one_replaced(animations: readonly DocumentAnimation[], index: number, replacement: DocumentAnimation): DocumentAnimation[] {

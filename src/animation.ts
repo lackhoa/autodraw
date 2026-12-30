@@ -22,8 +22,8 @@ export type DocumentAnimation = {
   frames_per_second: number;
   frame_count: number;
   tracks: AnimationTrack[];
-  // How she gets into the poses, sorted by frame. A pose without one holds, then jumps. One also marks
-  // the start of a pose in which no value has a key. Absent = none.
+  // How she gets into the poses, sorted by frame and row. A pose without one holds, then jumps. One also
+  // marks the start of a pose in which no value has a key. Absent = none.
   pose_moves?: PoseMove[];
   // What the user added by hand to single frames, on top of the poses and moves. Absent = none.
   pose_differences?: PoseDifference[];
@@ -63,6 +63,36 @@ export const POSE_VALUES_AT_REST: Readonly<AnimationPoseValues> = {
   arm_elbow_turns: 0, arm_forearm_twist_turns: 0, arm_wrist_turns: 0,
   ball_is_held: 0, ball_height_above_floor: 0,
 };
+
+// The values that are part of a pose. The moved shape is not: it has no row in the pose panel.
+export type PoseValueName = Exclude<keyof AnimationPoseValues, "moved_shape_mix">;
+
+// The rows of the timeline. Each has its own poses, all of them the length of the animation.
+export const POSE_ROWS = ["head", "eyes", "blink", "arm"] as const;
+export type PoseRow = (typeof POSE_ROWS)[number];
+
+export const ROW_OF_POSE_VALUE: Readonly<Record<PoseValueName, PoseRow>> = {
+  head_yaw_turns: "head", head_nod_turns: "head", head_roll_turns: "head",
+  eye_yaw_turns: "eyes", eye_pitch_turns: "eyes",
+  blink_weight: "blink",
+  arm_elbow_turns: "arm", arm_forearm_twist_turns: "arm", arm_wrist_turns: "arm",
+  // The ball stays in step with the hand.
+  ball_is_held: "arm", ball_height_above_floor: "arm",
+};
+
+export function record_of_pose_rows<Value>(value_of_row: (row: PoseRow) => Value): Record<PoseRow, Value> {
+  return Object.fromEntries(POSE_ROWS.map((row) => [row, value_of_row(row)])) as Record<PoseRow, Value>;
+}
+
+export type PoseTrack = AnimationTrack & { pose_value: PoseValueName };
+
+function is_pose_track(track: AnimationTrack): track is PoseTrack {
+  return track.pose_value !== "moved_shape_mix";
+}
+
+export function tracks_of_row(animation: DocumentAnimation, row: PoseRow): PoseTrack[] {
+  return animation.tracks.filter(is_pose_track).filter((track) => ROW_OF_POSE_VALUE[track.pose_value] === row);
+}
 
 // The value of the last key at or before `frame`, without the moves; 0 before the first key.
 export function track_value_at_frame(track: AnimationTrack, frame: number): number {
@@ -136,20 +166,21 @@ export function animation_with_poses(animations: readonly DocumentAnimation[]): 
   return longest_animation;
 }
 
-// One pose of a loop: the frames it is held, both ends included.
+// One pose of a row: the frames it is held, both ends included.
 export type AnimationPoseBox = { first_frame: number; last_frame: number };
 
-// The loop's poses in order. A new one starts at each frame where any track but the moved shape's
-// has a key, and at each pose move; together they cover the whole loop.
-export function pose_boxes_of_animation(animation: DocumentAnimation): AnimationPoseBox[] {
+// The poses of a row in order. A new one starts at each frame where a track of the row has a key,
+// and at each pose move of the row; together they cover the whole loop.
+export function pose_boxes_of_row(animation: DocumentAnimation, row: PoseRow): AnimationPoseBox[] {
   const first_frames = new Set<number>([0]);
-  for (const track of animation.tracks) {
-    if (track.pose_value === "moved_shape_mix") continue;
+  for (const track of tracks_of_row(animation, row)) {
     for (const key of track.keys) {
       if (key.frame < animation.frame_count) first_frames.add(key.frame);
     }
   }
-  for (const move of animation.pose_moves ?? []) first_frames.add(move.frame);
+  for (const move of animation.pose_moves ?? []) {
+    if (move.row === row) first_frames.add(move.frame);
+  }
   const sorted_first_frames = [...first_frames].sort((a, b) => a - b);
   return sorted_first_frames.map((first_frame, i) => {
     const next_first_frame = sorted_first_frames[i + 1] ?? animation.frame_count;
@@ -178,7 +209,7 @@ export function shown_pose_values_at_frame(animation: DocumentAnimation, part_we
   return pose_values;
 }
 
-// Which of `boxes` (pose_boxes_of_animation) has this frame.
+// Which of `boxes` (pose_boxes_of_row) has this frame.
 export function pose_box_index_at_frame(boxes: readonly AnimationPoseBox[], frame: number): number {
   return boxes.findIndex((box) => frame <= box.last_frame);
 }

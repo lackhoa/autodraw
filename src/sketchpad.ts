@@ -67,10 +67,10 @@ import { FrameJudge, add_drawn_frames, create_frame_judge, frames_played_by_loop
 import { add_frame_to_speed_readout, create_speed_readout, show_judged_frame_count } from "./speed_readout";
 import { AnimationVideoResult, animation_video_length, request_animation_video, show_animation_video } from "./video_player";
 import { FetchedDocument, apply_fetched_document, create_persistence_state, fetch_current_document, fetch_document_if_changed_elsewhere, flush_autosave, fork_document_to_conflict_copy, has_unsaved_edits, list_documents_from_server, load_current_document_on_startup, remember_camera, rename_document, schedule_autosave, switch_document } from "./persistence";
-import { AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, DocumentAnimation, LoopBall, POSE_VALUES_AT_REST, animation_has_poses, animation_with_poses, animations_that_are_on, animations_need_posed_copy, ball_of_animations, held_pose_values_at_frame, loop_frame_at_time, pose_box_index_at_frame, pose_boxes_of_animation, animation_seconds_playing, animations_set_moved_shape_mix, animation_playback_play, animation_playback_stop, create_animation_playback, pose_values_of_animations, shown_pose_values_at_frame } from "./animation";
-import { PART_WEIGHTS_WHEN_NOT_SET, PartWeights, frames_before_pose, placed_differences, pose_index_of_difference_at_frame } from "./animation_moves";
-import { NEW_POSE_FRAME_COUNT, PoseValueName, animation_with_in_between_inserted, animation_with_pose_cut, animation_with_pose_inserted, animation_with_pose_length, animation_with_pose_move, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, animations_with_one_chosen, animations_with_one_replaced, loop_part_after_edit, new_animation, pose_with_values_after, poses_of_animation, unused_animation_name } from "./animation_edit";
-import { LoopPartFrames, NeighborPose, create_pose_panel } from "./pose_panel";
+import { AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, DocumentAnimation, LoopBall, POSE_ROWS, POSE_VALUES_AT_REST, PoseRow, PoseValueName, animation_has_poses, animation_with_poses, animations_that_are_on, animations_need_posed_copy, ball_of_animations, held_pose_values_at_frame, loop_frame_at_time, pose_box_index_at_frame, pose_boxes_of_row, animation_seconds_playing, animations_set_moved_shape_mix, animation_playback_play, animation_playback_stop, create_animation_playback, pose_values_of_animations, record_of_pose_rows, shown_pose_values_at_frame } from "./animation";
+import { PART_WEIGHTS_WHEN_NOT_SET, PartWeights, frames_before_pose, placed_differences, placed_differences_of_row, pose_index_of_difference_at_frame } from "./animation_moves";
+import { all_rows_can_lose_frame, animation_with_in_between, animation_with_length_of_all_rows, animation_with_pose_end_moved, animation_with_pose_move, animation_with_pose_started, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, animations_with_one_chosen, animations_with_one_replaced, loop_part_after_edit, new_animation, pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, poses_of_row, unused_animation_name } from "./animation_edit";
+import { LoopPartFrames, NeighborPose, POSE_ROW_SETTINGS, PoseRowState, create_pose_panel } from "./pose_panel";
 import { BACKGROUND_COLOR, SHADING_LEVEL_COUNT_HIGHEST, SHADING_LEVEL_COUNT_LOWEST, FloatRange, VertexRange, create_line_renderer, draw_reference_model_translucent, render_frame, set_card_ribbon_camera, set_outline_card_ribbons, set_eyeball_stroke_meshes, set_imported_model_camera_forward, set_imported_model_vertices, set_lines_hidden, set_only_reference_drawn, set_overlay_lines, set_overlay_triangles, set_posed_arm_bones_vertices, set_preview_line, set_inside_only_surface_ranges, set_reference_model_shading, set_reference_model_vertices, set_skin_surface_ranges, set_stroke_mesh, set_surface_camera_forward, set_surface_side_light, set_surface_shading_levels, set_surface_indices, set_surface_mesh, set_surface_mesh_ranges } from "./render";
 
 // The camera as the contour ribbons read it (the eye the chains are found from, the screen
@@ -695,7 +695,9 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   let pose_panel_is_open = false;
   // Whether the pointer holds one of the panel's number fields, and has changed its value since.
   let pose_field_hold: "none" | "pressed" | "moved" = "none";
-  // The box of the pose on screen, held or playing, an index into pose_boxes. Null: at rest after
+  // The row that the panel's numbers and buttons change. Not saved.
+  let marked_row: PoseRow = POSE_ROWS[0];
+  // The box of the pose on screen, held or playing, an index into marked_row_boxes(). Null: at rest after
   // an edit, or a pose of a link, and what the number fields make of either.
   let marked_pose_index: number | null = null;
   // The frame on screen. Without a marked box it means nothing.
@@ -704,8 +706,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   // not the marked pose. Not saved.
   let pose_fields_change_only_this_frame = false;
   let difference_is_dragged = false; // the open history step gives a frame a difference
-  let pose_boxes: AnimationPoseBox[] = [];
-  let pose_boxes_animation_text = ""; // the loop the boxes were made from, as JSON
+  let panel_animation_text = ""; // the animation the panel showed last, as JSON
   // The part of the edited animation that plays while the panel is open, null for all of it, and
   // the animation as it was when the part was set or last followed an edit. Not saved.
   let loop_part: AnimationLoopPart | null = null;
@@ -6374,7 +6375,15 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         const animation = edited_animation();
         edit_edited_animation(`speed of ${animation.name}: ${frames_per_second} fps`, { ...animation, frames_per_second }, marked_pose_index);
       },
-      hold_pose: (pose_index) => hold_frame(pose_boxes[pose_index].first_frame),
+      hold_pose: (row, pose_index) => {
+        marked_row = row;
+        hold_frame(marked_row_boxes()[pose_index].first_frame);
+      },
+      mark_row: (row) => {
+        marked_row = row;
+        if (marked_pose_index !== null) marked_pose_index = pose_index_to_mark(edited_animation(), shown_frame);
+        refresh_pose_panel();
+      },
       play_loop_part: (part) => {
         const animation = edited_animation();
         loop_part = null;
@@ -6385,53 +6394,53 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       },
       add_pose: () => {
         stop_loop_and_keep_pose();
-        const marked_box = marked_pose_index === null ? null : pose_boxes[marked_pose_index];
-        const held_frame_count = marked_box === null ? NEW_POSE_FRAME_COUNT : marked_box.last_frame - marked_box.first_frame + 1;
-        const new_index = marked_pose_index === null ? pose_boxes.length : marked_pose_index + 1;
-        const poses = poses_of_animation(edited_animation());
-        const pose_values = marked_pose_index === null ? { ...shown_pose_values, moved_shape_mix: 0 } : poses[marked_pose_index].pose_values;
-        const pose = pose_with_values_after(poses[new_index - 1], held_frame_count, pose_values);
-        edit_edited_animation(`add pose ${new_index + 1}`, animation_with_pose_inserted(edited_animation(), new_index, pose), new_index);
+        const boxes = marked_row_boxes();
+        // The loop may have gone on under the button, to the start of a pose.
+        if (marked_pose_index === null || !pose_can_start_at_frame(boxes, shown_frame)) return;
+        const new_index = pose_box_index_at_frame(boxes, shown_frame) + 1;
+        edit_marked_row(`add pose ${new_index + 1}`, animation_with_pose_started(edited_animation(), marked_row, shown_frame), new_index);
       },
       add_in_between: () => {
         stop_loop_and_keep_pose();
-        if (marked_pose_index === null) return;
+        if (marked_pose_index === null || !pose_can_get_in_between(marked_row_boxes(), marked_pose_index)) return;
         const label = `add in-between after pose ${marked_pose_index + 1}`;
-        edit_edited_animation(label, animation_with_in_between_inserted(edited_animation(), marked_pose_index), marked_pose_index + 1);
-      },
-      cut_pose: () => {
-        stop_loop_and_keep_pose();
-        if (marked_pose_index === null) return;
-        const box = pose_boxes[marked_pose_index];
-        // The loop went on under the button, to the next pose or into a move.
-        if (shown_frame <= box.first_frame || shown_frame > box.last_frame) return;
-        const first_frame_count = shown_frame - box.first_frame;
-        edit_edited_animation(`cut pose ${marked_pose_index + 1}`, animation_with_pose_cut(edited_animation(), marked_pose_index, first_frame_count), marked_pose_index + 1);
+        edit_marked_row(label, animation_with_in_between(edited_animation(), marked_row, marked_pose_index), marked_pose_index + 1);
       },
       delete_pose: () => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
-        const next_marked = Math.min(marked_pose_index, pose_boxes.length - 2);
-        edit_edited_animation(`delete pose ${marked_pose_index + 1}`, animation_without_pose(edited_animation(), marked_pose_index), next_marked);
+        // The frame on screen stays, in the pose that it belongs to now.
+        const animation = animation_without_pose(edited_animation(), marked_row, marked_pose_index);
+        edit_marked_row(`delete pose ${marked_pose_index + 1}`, animation, pose_index_to_mark(animation, shown_frame));
       },
-      change_pose_length: (added_frames) => {
+      move_pose_end: (added_frames) => {
+        stop_loop_and_keep_pose();
+        // The loop may have gone on to a shorter pose under the button.
+        if (marked_pose_index === null || !pose_end_can_move(marked_row_boxes(), marked_pose_index, added_frames)) return;
+        const label = `pose ${marked_pose_index + 1} ${added_frames === 1 ? "longer" : "shorter"}`;
+        edit_marked_row(label, animation_with_pose_end_moved(edited_animation(), marked_row, marked_pose_index, added_frames), marked_pose_index);
+      },
+      change_length_of_all_rows: (added_frames) => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
-        const box = pose_boxes[marked_pose_index];
-        const held_frame_count = box.last_frame - box.first_frame + 1 + added_frames;
-        if (held_frame_count < 1) return; // the loop went on to a shorter pose under the button
-        const label = `pose ${marked_pose_index + 1} ${added_frames === 1 ? "longer" : "shorter"}`;
-        edit_edited_animation(label, animation_with_pose_length(edited_animation(), marked_pose_index, held_frame_count), marked_pose_index);
+        const animation = edited_animation();
+        if (added_frames === -1 && !all_rows_can_lose_frame(animation, shown_frame)) return;
+        const pose_index = pose_box_index_at_frame(marked_row_boxes(), shown_frame);
+        const changed_animation = animation_with_length_of_all_rows(animation, shown_frame, added_frames);
+        // The frame on screen stays in its pose, so that a second press changes the same place.
+        const last_frame_of_pose = pose_boxes_of_row(changed_animation, marked_row)[pose_index].last_frame;
+        shown_frame = Math.min(shown_frame, last_frame_of_pose);
+        edit_edited_animation(`all rows ${added_frames === 1 ? "longer" : "shorter"} at frame ${shown_frame}`, changed_animation, pose_index_to_mark(changed_animation, shown_frame));
       },
       change_only_this_frame: (only_this_frame) => {
         pose_fields_change_only_this_frame = only_this_frame;
-        if (marked_pose_index !== null) marked_pose_index = pose_index_to_mark(shown_frame);
+        if (marked_pose_index !== null) marked_pose_index = pose_index_to_mark(edited_animation(), shown_frame);
         refresh_pose_panel();
       },
       remove_difference: (name, label) => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
-        edit_edited_animation(`frame ${shown_frame}: ${label} not by hand`, animation_without_difference_at_frame(edited_animation(), shown_frame, name), marked_pose_index);
+        edit_marked_row(`frame ${shown_frame}: ${label} not by hand`, animation_without_difference_at_frame(edited_animation(), shown_frame, name), marked_pose_index);
       },
       remove_all_differences: () => {
         edit_edited_animation("remove all changes by hand", animation_without_differences(edited_animation()), marked_pose_index);
@@ -6441,29 +6450,29 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         const neighbor_pose_values = pose_values_beside_marked_pose(neighbor);
         if (marked_pose_index === null || neighbor_pose_values === null) return;
         const animation = animation_with_pose_value(edited_animation(), marked_pose_index, name, neighbor_pose_values[name]);
-        edit_edited_animation(`pose ${marked_pose_index + 1}: ${label} of the ${neighbor} pose`, animation, marked_pose_index);
+        edit_marked_row(`pose ${marked_pose_index + 1}: ${label} of the ${neighbor} pose`, animation, marked_pose_index);
       },
       change_value_is_set: (name, is_set, label) => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
         const animation = edited_animation();
         if (is_set) {
-          const value = held_pose_values_at_frame(animation, pose_boxes[marked_pose_index].first_frame)[name];
-          edit_edited_animation(`pose ${marked_pose_index + 1}: ${label} set`, animation_with_pose_value(animation, marked_pose_index, name, value), marked_pose_index);
+          const value = held_pose_values_at_frame(animation, marked_row_boxes()[marked_pose_index].first_frame)[name];
+          edit_marked_row(`pose ${marked_pose_index + 1}: ${label} set`, animation_with_pose_value(animation, marked_pose_index, name, value), marked_pose_index);
         } else if (marked_pose_index > 0) { // the loop may have gone on to the first pose under the button
-          edit_edited_animation(`pose ${marked_pose_index + 1}: ${label} runs through`, animation_with_pose_value_let_go(animation, marked_pose_index, name), marked_pose_index);
+          edit_marked_row(`pose ${marked_pose_index + 1}: ${label} runs through`, animation_with_pose_value_let_go(animation, marked_pose_index, name), marked_pose_index);
         }
       },
       change_pose_move: (move, label) => {
         stop_loop_and_keep_pose();
         if (marked_pose_index === null) return;
-        edit_edited_animation(`into pose ${marked_pose_index + 1}: ${label}`, animation_with_pose_move(edited_animation(), marked_pose_index, move), marked_pose_index);
+        edit_marked_row(`into pose ${marked_pose_index + 1}: ${label}`, animation_with_pose_move(edited_animation(), marked_row, marked_pose_index, move), marked_pose_index);
       },
       pose_move_field_dragged: (move) => {
         stop_loop_and_keep_pose(); // play may have been pressed during the drag
         if (marked_pose_index === null) return;
         if (history.pending === null) begin_history_step(history, tablet_document);
-        const animation = animation_with_pose_move(edited_animation(), marked_pose_index, move);
+        const animation = animation_with_pose_move(edited_animation(), marked_row, marked_pose_index, move);
         put_animations_in_document(animations_with_one_replaced(tablet_document.animations, edited_animation_index(), animation));
         refresh_pose_panel();
       },
@@ -6471,7 +6480,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         begin_history_step(history, tablet_document);
         tablet_document.part_weights = { ...document_part_weights(), [part]: weight };
         end_edit_step(`weight of her ${part}: ${weight}`);
-        pose_boxes_animation_text = ""; // a held frame may show an overshoot
+        panel_animation_text = ""; // a held frame may show an overshoot
         if (animation_playback.animation_play_is_on) animation_playback_play(animation_playback, performance.now());
         request_render();
       },
@@ -6486,8 +6495,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       pose_field_released: (label) => {
         pose_field_hold = "none"; // the next display frame draws her in full (play_animation_on_every_display_frame)
         if (marked_pose_index === null || history.pending === null) return;
-        if (difference_is_dragged) end_edit_step(`frame ${shown_frame}: ${label} by hand`);
-        else end_edit_step(`pose ${marked_pose_index + 1}: ${label}`);
+        if (difference_is_dragged) end_edit_step(label_with_row(`frame ${shown_frame}: ${label} by hand`));
+        else end_edit_step(label_with_row(`pose ${marked_pose_index + 1}: ${label}`));
         difference_is_dragged = false;
         request_render();
       },
@@ -6534,6 +6543,9 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   function indexes_of_animations_with_poses(): number[] {
     return Array.from(tablet_document.animations.keys()).filter((i) => animation_has_poses(tablet_document.animations[i]));
   }
+  function marked_row_boxes(): AnimationPoseBox[] {
+    return pose_boxes_of_row(edited_animation(), marked_row);
+  }
   // Opens on the pose the loop is at, or the first one when it does not play.
   function open_pose_panel(): void {
     const seconds_playing = animation_seconds_playing(animation_playback, performance.now()) ?? 0;
@@ -6554,16 +6566,16 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     request_pose_render();
     refresh_pose_panel();
   }
-  // The pose that the number fields change at this frame. When they change only the frame, that is the pose
+  // The pose of the marked row that the number fields change at this frame. When they change only the frame, that is the pose
   // its differences belong to: in a wind-up or a move the one they lead to.
-  function pose_index_to_mark(frame: number): number {
-    if (pose_fields_change_only_this_frame) return pose_index_of_difference_at_frame(edited_animation(), pose_boxes, frame);
-    return pose_box_index_at_frame(pose_boxes, frame);
+  function pose_index_to_mark(animation: DocumentAnimation, frame: number): number {
+    if (pose_fields_change_only_this_frame) return pose_index_of_difference_at_frame(animation, marked_row, frame);
+    return pose_box_index_at_frame(pose_boxes_of_row(animation, marked_row), frame);
   }
   // Shows the pose of one frame of the animation and keeps it, the loop stopped and the moved shape
   // at rest.
   function hold_frame(frame: number): void {
-    marked_pose_index = pose_index_to_mark(frame);
+    marked_pose_index = pose_index_to_mark(edited_animation(), frame);
     shown_frame = frame;
     show_pose_from_posed_copy(shown_pose_values_at_frame(edited_animation(), document_part_weights(), frame));
     if (!animation_playback.animation_play_is_on) return;
@@ -6594,19 +6606,20 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     const handle_is_selected = edit_state !== null && edit_state.selected_handle !== null;
     return pose_panel_is_open && selected_vertex === null && !handle_is_selected;
   }
-  // The pose before or after the marked one. The one before the first is the last, and the other way
+  // The pose of the row before or after the marked one. The one before the first is the last, and the other way
   // round. Null: no box is marked.
   function pose_values_beside_marked_pose(neighbor: NeighborPose): AnimationPoseValues | null {
     if (marked_pose_index === null) return null;
     const step = neighbor === "next" ? 1 : -1;
-    const neighbor_index = (marked_pose_index + step + pose_boxes.length) % pose_boxes.length;
-    return held_pose_values_at_frame(edited_animation(), pose_boxes[neighbor_index].first_frame);
+    const boxes = marked_row_boxes();
+    const neighbor_index = (marked_pose_index + step + boxes.length) % boxes.length;
+    return held_pose_values_at_frame(edited_animation(), boxes[neighbor_index].first_frame);
   }
   function mark_playing_pose(seconds_playing: number): void {
     const playing_frame = loop_frame_at_time(edited_animation(), seconds_playing, loop_part);
     if (marked_pose_index !== null && playing_frame === shown_frame) return;
     shown_frame = playing_frame;
-    marked_pose_index = pose_index_to_mark(playing_frame);
+    marked_pose_index = pose_index_to_mark(edited_animation(), playing_frame);
     refresh_pose_panel();
   }
   // A dragged number: the pose on screen gets the value, and so does the marked pose of the animation.
@@ -6626,7 +6639,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       animation = animation_with_shown_value_at_frame(edited_animation(), document_part_weights(), shown_frame, name, value);
     } else {
       animation = animation_with_pose_value(edited_animation(), marked_pose_index, name, value);
-      shown_frame = pose_boxes[marked_pose_index].first_frame;
+      shown_frame = marked_row_boxes()[marked_pose_index].first_frame;
     }
     put_animations_in_document(animations_with_one_replaced(tablet_document.animations, edited_animation_index(), animation));
     show_pose_from_posed_copy(shown_pose_values_at_frame(animation, document_part_weights(), shown_frame));
@@ -6642,12 +6655,18 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     put_animations_in_document(animations);
     end_edit_step(label);
     marked_pose_index = next_marked_pose;
-    pose_boxes_animation_text = ""; // show the marked pose, also when the animation is the same
+    panel_animation_text = ""; // show the marked pose, also when the animation is the same
     if (animation_playback.animation_play_is_on) animation_playback_play(animation_playback, performance.now());
     request_render();
   }
   function edit_edited_animation(label: string, animation: DocumentAnimation, next_marked_pose: number | null): void {
     edit_animations(label, animations_with_one_replaced(tablet_document.animations, edited_animation_index(), animation), next_marked_pose);
+  }
+  function edit_marked_row(label: string, animation: DocumentAnimation, next_marked_pose: number): void {
+    edit_edited_animation(label_with_row(label), animation, next_marked_pose);
+  }
+  function label_with_row(label: string): string {
+    return `${POSE_ROW_SETTINGS[marked_row].label}: ${label}`;
   }
   function add_and_choose_animation(label: string, animation: DocumentAnimation, next_marked_pose: number | null): void {
     const animations = [...tablet_document.animations, animation];
@@ -6663,11 +6682,16 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     }
     edit_edited_animation(`rename animation ${animation.name} to ${name}`, { ...animation, name }, marked_pose_index);
   }
-  // The frames of the moves into the poses. The move into the first pose takes the last frames of the loop.
-  function moves_in_timeline(animation: DocumentAnimation): LoopPartFrames[] {
+  function pose_row_state(animation: DocumentAnimation, row: PoseRow): PoseRowState {
+    const boxes = pose_boxes_of_row(animation, row);
+    const frames_with_difference = new Set(placed_differences_of_row(animation, row).map(({ frame }) => frame));
+    return { boxes, moves: moves_in_timeline(animation, row, boxes), frames_with_difference: [...frames_with_difference].sort((a, b) => a - b) };
+  }
+  // The frames of the moves into the poses of a row. The move into the first pose takes the last frames of the loop.
+  function moves_in_timeline(animation: DocumentAnimation, row: PoseRow, boxes: readonly AnimationPoseBox[]): LoopPartFrames[] {
     const moves: LoopPartFrames[] = [];
-    for (const box of pose_boxes) {
-      const move_frame_count = frames_before_pose(animation, box.first_frame)?.move_frame_count ?? 0;
+    for (const box of boxes) {
+      const move_frame_count = frames_before_pose(animation, row, box.first_frame)?.move_frame_count ?? 0;
       if (move_frame_count === 0) continue;
       const pose_frame = box.first_frame === 0 ? animation.frame_count : box.first_frame;
       moves.push({ first_frame: pose_frame - move_frame_count, last_frame: pose_frame - 1 });
@@ -6675,7 +6699,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     return moves;
   }
   // The button and the panel follow the document (refresh_animation_playback). When the animation
-  // is another one than the boxes show (an edit, an undo, a reload, another document), the same box
+  // is another one than the panel shows (an edit, an undo, a reload, another document), the same box
   // stays marked, as far as there is one, and shows the pose it has now. Without an animation the
   // panel closes.
   function refresh_pose_panel(): void {
@@ -6691,15 +6715,15 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     pose_panel!.classList.toggle("open", pose_panel_is_open);
     if (animation === null || !pose_panel_is_open) return;
     const animation_text = JSON.stringify(animation);
-    if (animation_text !== pose_boxes_animation_text) {
-      pose_boxes_animation_text = animation_text;
-      pose_boxes = pose_boxes_of_animation(animation);
+    const boxes = marked_row_boxes();
+    if (animation_text !== panel_animation_text) {
+      panel_animation_text = animation_text;
       if (loop_part !== null && loop_part_animation !== null) loop_part = loop_part_after_edit(loop_part, loop_part_animation, animation);
       loop_part_animation = animation;
       if (marked_pose_index !== null) {
-        marked_pose_index = Math.min(marked_pose_index, pose_boxes.length - 1);
+        marked_pose_index = Math.min(marked_pose_index, boxes.length - 1);
         // An edit marked another box, or moved the marked one: its first frame is shown.
-        if (pose_index_to_mark(shown_frame) !== marked_pose_index) shown_frame = pose_boxes[marked_pose_index].first_frame;
+        if (pose_index_to_mark(edited_animation(), shown_frame) !== marked_pose_index) shown_frame = boxes[marked_pose_index].first_frame;
       }
       // A playing loop shows its pose itself, at the next display frame.
       if (marked_pose_index !== null && !animation_playback.animation_play_is_on) {
@@ -6707,30 +6731,31 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         set_pose_values(pose_values, body_pose_of_values(pose_values));
       }
     }
-    const marked_pose = marked_pose_index === null ? null : poses_of_animation(animation)[marked_pose_index];
+    const marked_pose = marked_pose_index === null ? null : poses_of_row(animation, marked_row)[marked_pose_index];
     const shows_marked_pose = marked_pose !== null && !animation_playback.animation_play_is_on && !pose_fields_change_only_this_frame;
-    const differences = placed_differences(animation);
+    const differences_in_shown_frame = placed_differences(animation).filter(({ frame }) => frame === shown_frame);
     const animations_with_poses = indexes_of_animations_with_poses();
     show_pose_panel_state({
       animation_names: animations_with_poses.map((i) => tablet_document.animations[i].name),
       chosen_animation: animations_with_poses.indexOf(edited_animation_index()),
       frames_per_second: animation.frames_per_second,
-      boxes: pose_boxes,
+      frame_count: animation.frame_count,
+      rows: record_of_pose_rows((row) => pose_row_state(animation, row)),
+      marked_row,
       marked_pose: marked_pose_index,
       shown_frame,
+      all_rows_can_lose_frame: marked_pose_index !== null && all_rows_can_lose_frame(animation, shown_frame),
       loop_part,
       pose_values: shows_marked_pose ? marked_pose.pose_values : shown_pose_values,
       marked_pose_values: marked_pose?.pose_values ?? null,
       set_values: marked_pose?.set_values ?? null,
       move: marked_pose?.move ?? null,
-      frames_before_pose: marked_pose_index === null ? null : frames_before_pose(animation, pose_boxes[marked_pose_index].first_frame),
-      moves_in_timeline: moves_in_timeline(animation),
+      frames_before_pose: marked_pose_index === null ? null : frames_before_pose(animation, marked_row, boxes[marked_pose_index].first_frame),
       part_weights: document_part_weights(),
       previous_pose_values: pose_values_beside_marked_pose("previous"),
       next_pose_values: pose_values_beside_marked_pose("next"),
       changes_only_this_frame: pose_fields_change_only_this_frame,
-      frames_with_difference: [...new Set(differences.map(({ frame }) => frame))].sort((a, b) => a - b),
-      values_with_difference: differences.filter(({ frame }) => frame === shown_frame).map(({ difference }) => difference.pose_value),
+      values_with_difference: differences_in_shown_frame.map(({ difference }) => difference.pose_value),
     });
   }
   // "video": saves the drawing, has the server export its loops from this camera, and plays the
