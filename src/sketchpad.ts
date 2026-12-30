@@ -6730,7 +6730,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     if (has_unsaved_edits(persistence)) {
       result = { kind: "failed", message: "the drawing is not saved yet, try again" };
     } else {
-      result = await request_animation_video(persistence.current_document_name, view_link, length.seconds);
+      result = await request_animation_video(persistence.current_document_name, view_link, length);
     }
     button.disabled = false;
     button.textContent = "video";

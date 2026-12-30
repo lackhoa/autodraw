@@ -9,7 +9,9 @@ const SHORTEST_VIDEO_SECONDS = 5;
 
 export type AnimationVideoLength = {
   seconds: number;
-  // What an arrow key steps by: one frame of the loop the length comes from.
+  // The loop the length comes from. The video's file is named after it.
+  loop_name: string;
+  // What an arrow key steps by: one frame of that loop.
   loop_frames_per_second: number;
 };
 
@@ -22,11 +24,13 @@ export function animation_video_length(animations: readonly DocumentAnimation[])
     loop = animations.reduce((longest, animation) => (round_seconds(animation) > round_seconds(longest) ? animation : longest));
   }
   const round_count = Math.ceil(SHORTEST_VIDEO_SECONDS / round_seconds(loop));
-  return { seconds: round_count * round_seconds(loop), loop_frames_per_second: loop.frames_per_second };
+  return { seconds: round_count * round_seconds(loop), loop_name: loop.name, loop_frames_per_second: loop.frames_per_second };
 }
 
 export type AnimationVideoRequest = {
   document_name: string;
+  // Only names the file: the video shows every loop that is on.
+  loop_name: string;
   // The query string of the page's view link (view_link.ts).
   view_query: string;
   seconds: number;
@@ -39,11 +43,12 @@ export type AnimationVideoRequest = {
 
 export type AnimationVideoResult = { kind: "video"; video: Blob } | { kind: "failed"; message: string };
 
-export async function request_animation_video(document_name: string, view_link: string, seconds: number): Promise<AnimationVideoResult> {
+export async function request_animation_video(document_name: string, view_link: string, length: AnimationVideoLength): Promise<AnimationVideoResult> {
   const video_request: AnimationVideoRequest = {
     document_name,
+    loop_name: length.loop_name,
     view_query: new URL(view_link).search,
-    seconds,
+    seconds: length.seconds,
     frames_per_second: VIDEO_FRAMES_PER_SECOND,
     width: window.innerWidth,
     height: window.innerHeight,
