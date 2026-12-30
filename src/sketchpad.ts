@@ -6501,6 +6501,24 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         open_pose_panel();
       }
     });
+    // The lengths by which the sidebar and the panels at the window's edges keep clear of the
+    // toolbar and the strip (draw/index.html). The strip is the upper one of the bottom panels.
+    const toolbar = document.getElementById("toolbar")!;
+    const bottom_panels = document.getElementById("bottom_panels")!;
+    const layer_panel = document.getElementById("layer_panel")!;
+    const PANEL_GAP_PIXELS = 8;
+    const place_panels_around_pose_strip = () => {
+      const below_toolbar = toolbar.getBoundingClientRect().bottom + PANEL_GAP_PIXELS;
+      const above_pose_strip = window.innerHeight - bottom_panels.getBoundingClientRect().top + PANEL_GAP_PIXELS;
+      const left_of_layer_panel = window.innerWidth - layer_panel.getBoundingClientRect().left + PANEL_GAP_PIXELS;
+      const page_style = document.documentElement.style;
+      page_style.setProperty("--below_toolbar", `${below_toolbar}px`);
+      page_style.setProperty("--above_pose_strip", `${above_pose_strip}px`);
+      page_style.setProperty("--left_of_layer_panel", `${left_of_layer_panel}px`);
+    };
+    const panel_size_observer = new ResizeObserver(place_panels_around_pose_strip);
+    for (const element of [toolbar, bottom_panels, layer_panel]) panel_size_observer.observe(element);
+    window.addEventListener("resize", place_panels_around_pose_strip);
   }
   function document_part_weights(): PartWeights {
     return tablet_document.part_weights ?? PART_WEIGHTS_WHEN_NOT_SET;

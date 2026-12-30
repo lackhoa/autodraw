@@ -1,4 +1,6 @@
-// The DOM of the pose panel, the page's optional `#pose_panel`: the animation editor. It shows a
+// The DOM of the pose panel, the page's optional `#pose_panel`: the animation editor. It has two
+// parts, so that she stays in view between them: the strip along the bottom (the poses and the
+// timeline) and the sidebar on the left (the animation and the numbers). It shows a
 // PosePanelState and reports what the user does (PosePanelActions); what an action does to the
 // document and to the pose on screen is the sketchpad's.
 import { AnimationPoseBox, AnimationPoseValues } from "./animation";
@@ -120,15 +122,17 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     row.append(button);
     return button;
   }
-  function add_row(class_name: string): HTMLElement {
+  function add_row(parent: HTMLElement, class_name: string): HTMLElement {
     const row = document.createElement("div");
     row.className = class_name;
-    panel.append(row);
+    parent.append(row);
     return row;
   }
+  const strip = add_row(panel, "pose_strip");
+  const sidebar = add_row(panel, "pose_sidebar");
 
   // The animations of the drawing.
-  const animation_row = add_row("pose_panel_row");
+  const animation_row = add_row(sidebar, "pose_panel_row");
   const animation_select = document.createElement("select");
   animation_select.title = "the animation that plays";
   animation_select.addEventListener("change", () => {
@@ -137,10 +141,11 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     actions.choose_animation(chosen);
   });
   animation_row.append(animation_select);
-  add_button(animation_row, "new", "a new animation: one pose at rest", actions.add_animation);
-  add_button(animation_row, "copy", "a copy of this animation", actions.copy_animation);
-  add_button(animation_row, "rename", "rename this animation", actions.rename_animation);
-  const delete_animation_button = add_button(animation_row, "delete", "delete this animation (undo brings it back)", actions.delete_animation);
+  const animation_button_row = add_row(sidebar, "pose_panel_row");
+  add_button(animation_button_row, "new", "a new animation: one pose at rest", actions.add_animation);
+  add_button(animation_button_row, "copy", "a copy of this animation", actions.copy_animation);
+  add_button(animation_button_row, "rename", "rename this animation", actions.rename_animation);
+  const delete_animation_button = add_button(animation_button_row, "delete", "delete this animation (undo brings it back)", actions.delete_animation);
   const speed_input = document.createElement("input");
   speed_input.type = "number";
   speed_input.min = String(SLOWEST_FRAMES_PER_SECOND);
@@ -160,7 +165,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   animation_row.append(speed_label);
 
   // The poses of the chosen animation.
-  const pose_row = add_row("pose_panel_row");
+  const pose_row = add_row(strip, "pose_panel_row");
   const pose_label = document.createElement("span");
   pose_label.title = "the left and right arrow keys step one frame, while no point is selected";
   pose_row.append(pose_label);
@@ -175,7 +180,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   // The strip over the timeline. Its bar covers the frames that play: a drag along the strip plays
   // the frames it went over, a drag of one end of the bar moves that end, a click plays the whole
   // animation.
-  const loop_strip = add_row("pose_loop_strip");
+  const loop_strip = add_row(strip, "pose_loop_strip");
   loop_strip.title = "drag along here to loop only those frames, drag an end of the bar to move it; click to loop the whole animation again";
   const loop_bar = document.createElement("div");
   loop_strip.append(loop_bar);
@@ -260,24 +265,25 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   });
 
   // One box per pose, as wide as the frames it is held.
-  const timeline = add_row("pose_timeline");
+  const timeline = add_row(strip, "pose_timeline");
   let timeline_text = ""; // the boxes, moves and marks it was made from
   let timeline_boxes: HTMLButtonElement[] = [];
 
   // What the number fields change, and the frames changed by hand.
-  const difference_row = add_row("pose_panel_row pose_difference_row");
+  const difference_row = add_row(sidebar, "pose_panel_row pose_difference_row");
   const switch_text = document.createElement("span");
-  switch_text.textContent = "the numbers change";
+  switch_text.textContent = "numbers change";
   difference_row.append(switch_text);
   const change_pose_button = add_button(difference_row, "the pose", "a number changes the marked pose, and every frame that follows from it", () => actions.change_only_this_frame(false));
   const change_frame_button = add_button(difference_row, "only this frame", "a number changes only the frame on screen, on top of the poses and moves", () => actions.change_only_this_frame(true));
+  const difference_count_row = add_row(sidebar, "pose_panel_row");
   const difference_count_text = document.createElement("span");
-  difference_count_text.className = "pose_panel_at_end";
-  difference_row.append(difference_count_text);
-  const remove_all_button = add_button(difference_row, "remove all", "takes away everything you changed by hand in single frames of this animation (undo brings it back)", actions.remove_all_differences);
+  difference_count_row.append(difference_count_text);
+  const remove_all_button = add_button(difference_count_row, "remove all", "takes away everything you changed by hand in single frames of this animation (undo brings it back)", actions.remove_all_differences);
+  remove_all_button.className = "pose_panel_at_end";
 
   // One drag of a number is one undo.
-  const pose_value_grid = add_row("pose_values");
+  const pose_value_list = add_row(sidebar, "pose_values");
   let dots_show_differences = false; // else whether the value is set in the marked pose
   const pose_fields = POSE_FIELDS.map((settings) => {
     const { pose_value, label } = settings;
@@ -303,12 +309,12 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
       else actions.change_value_is_set(pose_value, !set_dot.classList.contains("is_set"), label);
     });
     set_dot.className = "pose_set_dot";
-    pose_value_grid.append(row);
+    pose_value_list.append(row);
     return { settings, row, field, copy_previous_button, copy_next_button, set_dot };
   });
 
   // How she gets into the marked pose.
-  const move_box = add_row("pose_move_box");
+  const move_box = add_row(sidebar, "pose_move_box");
   const move_title = document.createElement("div");
   move_box.append(move_title);
   let shown_move: PoseMoveSettings | null = null;
@@ -328,6 +334,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     if (shown_move !== null) actions.change_pose_move({ ...shown_move, ...change }, label);
   }
   const kind_row = add_move_row();
+  kind_row.classList.add("pose_move_kinds");
   const kind_buttons = MOVE_KINDS.map(({ kind, label }) => ({ kind, button: add_button(kind_row, label, "", () => change_move({ kind }, label)) }));
   let shown_move_frame_count = 0;
   const fewer_move_frames_button = add_button(kind_row, "\u2212", "the move takes one frame less", () => change_move({ move_frame_count: shown_move_frame_count - 1 }, "shorter move"));
@@ -350,15 +357,15 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     row.append(field.element);
     return field;
   }
-  const swing_row = add_move_row();
-  const wind_up_field = add_move_field(swing_row, "wind-up", "first a little the other way", LARGEST_WIND_UP_PERCENT, (fraction) => ({ wind_up_fraction: fraction }));
+  const wind_up_row = add_move_row();
+  const wind_up_field = add_move_field(wind_up_row, "wind-up", "first a little the other way", LARGEST_WIND_UP_PERCENT, (fraction) => ({ wind_up_fraction: fraction }));
   let shown_wind_up_frame_count = 0;
-  const fewer_wind_up_frames_button = add_button(swing_row, "\u2212", "the wind-up takes one frame less", () => change_move({ wind_up_frame_count: shown_wind_up_frame_count - 1 }, "shorter wind-up"));
-  const wind_up_frames_text = add_text(swing_row, "");
-  const more_wind_up_frames_button = add_button(swing_row, "+", "the wind-up takes one frame more", () => change_move({ wind_up_frame_count: shown_wind_up_frame_count + 1 }, "longer wind-up"));
-  const overshoot_field = add_move_field(swing_row, "overshoot", "a little too far, then back; the weights below say how fast", LARGEST_OVERSHOOT_PERCENT, (fraction) => ({ overshoot_fraction: fraction }));
+  const fewer_wind_up_frames_button = add_button(wind_up_row, "\u2212", "the wind-up takes one frame less", () => change_move({ wind_up_frame_count: shown_wind_up_frame_count - 1 }, "shorter wind-up"));
+  const wind_up_frames_text = add_text(wind_up_row, "");
+  const more_wind_up_frames_button = add_button(wind_up_row, "+", "the wind-up takes one frame more", () => change_move({ wind_up_frame_count: shown_wind_up_frame_count + 1 }, "longer wind-up"));
+  const overshoot_field = add_move_field(add_move_row(), "overshoot", "a little too far, then back; the weights below say how fast", LARGEST_OVERSHOOT_PERCENT, (fraction) => ({ overshoot_fraction: fraction }));
 
-  const weight_row = add_row("pose_panel_row pose_weights");
+  const weight_row = add_row(sidebar, "pose_weights");
   add_text(weight_row, "weight").title = "in every animation of this drawing: a heavy part takes longer to come back from an overshoot";
   const weight_selects = BODY_PARTS.map((part) => {
     const label = document.createElement("label");
@@ -368,7 +375,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
       select.blur(); // else the page's hotkeys choose another weight
       actions.change_part_weight(part, PART_WEIGHT_CHOICES[select.selectedIndex]);
     });
-    label.append(part, " ", select);
+    label.append(part, select);
     weight_row.append(label);
     return { part, select };
   });
