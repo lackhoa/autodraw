@@ -1320,11 +1320,12 @@ export function split_stroke(
   const far_vertex = stroke.p3_vertex;
   const moved_shape_halves = split_stroke_moved_shape(stroke, tablet_document, t);
   // The halves' offsets are world-space; each is stored once its ends are set (a pinned
-  // knot may be on another bone than the stroke's ends).
-  const first_half = stroke_handles_from_control_points(p0, p01, p012, knot_position);
+  // knot may be on another bone than the stroke's ends). Exact, not made flat: some strokes
+  // are not flat (hair on the head), and making their halves flat moved them by up to 7.8 mm.
+  const first_half = exact_stroke_handles_from_control_points(p0, p01, p012, knot_position);
   stroke.p3_vertex = knot_vertex;
   set_stroke_world_handle_offsets(stroke, tablet_document, first_half);
-  const second_half = stroke_handles_from_control_points(knot_position, p123, p23, p3);
+  const second_half = exact_stroke_handles_from_control_points(knot_position, p123, p23, p3);
   const second_stroke = add_stroke(tablet_document, knot_vertex, far_vertex, second_half.d0, second_half.d3, stroke.layer);
   set_stroke_world_handle_offsets(stroke_by_id(tablet_document, second_stroke), tablet_document, second_half);
   if (stroke.has_one_handle === true) {
@@ -2342,14 +2343,19 @@ export function swing_offset_into_plane(u: V3, leader: V3, follower: V3): V3 {
   return v3_add(v3_scale(u, along), v3_scale(v, side * v3_length(follower_perpendicular)));
 }
 
-// Re-express four explicit world control points in offset form, with d3 swung
-// into the plane of d0 (the representation is coplanar by contract). Exact for
-// planar inputs.
-export function stroke_handles_from_control_points(p0: V3, p1: V3, p2: V3, p3: V3): { d0: V3; d3: V3 } {
-  const u = chord_direction(p0, p3);
+// Re-express four explicit world control points in offset form, exactly: a line that is
+// not flat stays so.
+function exact_stroke_handles_from_control_points(p0: V3, p1: V3, p2: V3, p3: V3): { d0: V3; d3: V3 } {
   const d0 = v3_sub(p1, v3_scale(v3_add(v3_scale(p0, 2), p3), 1 / 3));
   const d3 = v3_sub(p2, v3_scale(v3_add(p0, v3_scale(p3, 2)), 1 / 3));
-  return { d0, d3: swing_offset_into_plane(u, d0, d3) };
+  return { d0, d3 };
+}
+
+// The same with d3 swung into the plane of d0 (the representation is coplanar by
+// contract). Exact for planar inputs.
+export function stroke_handles_from_control_points(p0: V3, p1: V3, p2: V3, p3: V3): { d0: V3; d3: V3 } {
+  const { d0, d3 } = exact_stroke_handles_from_control_points(p0, p1, p2, p3);
+  return { d0, d3: swing_offset_into_plane(chord_direction(p0, p3), d0, d3) };
 }
 
 export function bezier_point(points: StrokeControlPoints, t: number): V3 {
