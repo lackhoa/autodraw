@@ -172,6 +172,22 @@ def check_controls(address: str, config: SliderPageConfig) -> list[CheckResult]:
         results.append(CheckResult(name="the Align button does the same: again goes to another view", is_passed=page.evaluate(CAMERA_NUMBERS) != aligned_by_key))
         page.mouse.dblclick(650, 350)
         results.append(CheckResult(name="a double-click goes back to the opening camera", is_passed=page.evaluate(CAMERA_NUMBERS) == front_camera))
+
+        page.wait_for_timeout(400)
+        picture_view = model_picture(page)
+        page.locator("#big_slider").focus()  # V must also work right after a slider was moved
+        page.keyboard.press("v")
+        page.wait_for_timeout(400)
+        mesh_at_target = model_picture(page)
+        results.append(CheckResult(name="V shows the mesh", is_passed=not is_same_picture(picture_view, mesh_at_target)))
+        page.keyboard.press("Space")
+        wait_until_shown(page)
+        results.append(CheckResult(name="the mesh follows the sliders", is_passed=not is_same_picture(mesh_at_target, model_picture(page))))
+        page.keyboard.press("Space")
+        wait_until_shown(page)
+        page.locator("#mesh_button").click()
+        page.wait_for_timeout(400)
+        results.append(CheckResult(name="the mesh button goes back to the picture", is_passed=is_same_picture(picture_view, model_picture(page))))
         browser.close()
     results.append(CheckResult(name=f"no errors in the page {errors}", is_passed=not errors))
     return results

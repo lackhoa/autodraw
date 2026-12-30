@@ -48,7 +48,8 @@ What every slider page does, so that Khoa never has to learn a new one:
   previews; "Back to my numbers" returns, and the menu of earlier picks brings any older one back.
 - The bar says when the numbers were saved, in red when they were not.
 - The page's address holds the numbers and the camera, for a bookmark or a pasted link.
-- It is the app's own picture view. Nothing can be edited, nothing is saved to a document.
+- V, or the mesh button: the app's own edit view, with every line and surface, and back.
+- It opens in the app's own picture view. Nothing can be edited, nothing is saved to a document.
 
 What cannot be blended stops the build: another number of points or lines, or a point pinned to
 another patch. The model stands still: loops (blink, hair) are left out.

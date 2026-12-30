@@ -199,16 +199,36 @@ align_button.addEventListener("click", () => {
   align_view();
 });
 
-// Of the app's own keys only A (align) works here; the arrows still move a slider that has the focus.
+// The app's own switch between the picture view and the edit view, which shows every line and surface.
+const mesh_button = document.getElementById("mesh_button");
+const picture_button = document.getElementById("picture_button");
+function show_mesh_button() {
+  if (picture_button.classList.contains("armed")) mesh_button.textContent = "Show mesh";
+  else mesh_button.textContent = "Hide mesh";
+}
+function toggle_mesh() {
+  picture_button.click();
+  show_mesh_button();
+}
+show_mesh_button();
+mesh_button.addEventListener("click", () => {
+  mesh_button.blur();
+  toggle_mesh();
+});
+
+// Of the app's own keys only A (align) and V (mesh) work here; the arrows still move a slider that has the focus.
 for (const type of ["keydown", "keyup"]) {
   window.addEventListener(type, (event) => {
     const is_space = event.code === "Space";
     if (is_space) event.preventDefault();
     const is_first_press = type === "keydown" && !event.repeat;
-    const is_align = event.key.toLowerCase() === "a" && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const is_plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    const is_align = event.key.toLowerCase() === "a" && is_plain;
+    const is_mesh = event.key.toLowerCase() === "v" && is_plain;
     if (is_space && is_first_press) flip_to_today_and_back();
     if (is_align && is_first_press) align_view();
-    if (is_space || event.target.type !== "range") event.stopImmediatePropagation();
+    if (is_mesh && is_first_press) toggle_mesh();
+    if (is_space || is_mesh || event.target.type !== "range") event.stopImmediatePropagation();
   }, true);
 }
 for (const type of ["mousedown", "click"]) app_canvas.addEventListener(type, (event) => event.stopImmediatePropagation(), true);
