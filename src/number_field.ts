@@ -1,8 +1,10 @@
 // A number that is dragged sideways to change it, in whole steps. How far a drag goes does not
 // depend on how wide the field is, and the drag may leave the field. The bar behind the number
-// shows where it is between its smallest and largest value.
+// shows where it is between its smallest and largest value. While its hotkey is held, a drag snaps
+// to round numbers.
 
 const PIXELS_PER_STEP = 4;
+const SNAP_STEP = 5;
 
 export type NumberFieldSettings = {
   name: string;
@@ -27,7 +29,7 @@ type NumberFieldDrag = { start_x: number; start_value: number; current_value: nu
 export function create_number_field({ name, title, min, max, on_pressed, on_dragged, on_released }: NumberFieldSettings): NumberField {
   const element = document.createElement("div");
   element.className = "number_field";
-  element.title = `${title}; drag sideways to change`;
+  element.title = `${title}; drag sideways to change, with Ctrl in steps of ${SNAP_STEP}`;
   const bar = document.createElement("div");
   bar.className = "number_field_bar";
   const name_text = document.createElement("span");
@@ -39,10 +41,12 @@ export function create_number_field({ name, title, min, max, on_pressed, on_drag
   let is_enabled = true;
   let drag: NumberFieldDrag | null = null;
 
-  function dragged_value({ start_x, start_value }: NumberFieldDrag, client_x: number): number {
+  function dragged_value({ start_x, start_value }: NumberFieldDrag, client_x: number, snaps: boolean): number {
     const step_count = Math.trunc((client_x - start_x) / PIXELS_PER_STEP);
     if (step_count === 0) return start_value;
-    return Math.min(Math.max(Math.round(start_value + step_count), min), max);
+    let value = Math.round(start_value + step_count);
+    if (snaps) value = Math.round(value / SNAP_STEP) * SNAP_STEP;
+    return Math.min(Math.max(value, min), max);
   }
 
   element.addEventListener("pointerdown", (event) => {
@@ -53,7 +57,7 @@ export function create_number_field({ name, title, min, max, on_pressed, on_drag
   });
   element.addEventListener("pointermove", (event) => {
     if (drag === null) return;
-    const value = dragged_value(drag, event.clientX);
+    const value = dragged_value(drag, event.clientX, event.ctrlKey);
     if (value === drag.current_value) return;
     drag.current_value = value;
     on_dragged(value);
