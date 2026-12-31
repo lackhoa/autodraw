@@ -6,8 +6,8 @@
 // A move takes frames only from the hold before it, so it never shifts anything in time.
 //
 // Last of all come the differences, which the user added by hand to single frames, a key's own too.
-import type { AnimationKey, AnimationPoseBox, AnimationTrack, DocumentAnimation, PoseRow, PoseValueName } from "./animation";
-import { POSE_ROWS, ROW_OF_POSE_VALUE, is_pose_track, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
+import type { AnimationKey, AnimationPoseBox, AnimationTrack, DocumentAnimation, FixedPoseValueName, PoseRow, PoseValueName } from "./animation";
+import { POSE_ROWS, is_pose_track, row_of_pose_value, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
 
 export type MoveKind = "hold_then_jump" | "even" | "slow_start" | "slow_start_and_end";
 
@@ -28,7 +28,7 @@ export type PoseMoveSettings = Omit<PoseMove, "row" | "frame">;
 // What the user added by hand to one value in one frame. It belongs to a pose and keeps its distance
 // from it.
 export type PoseDifference = {
-  row: PoseRow; // of `pose_value` (ROW_OF_POSE_VALUE)
+  row: PoseRow; // of `pose_value` (row_of_pose_value)
   pose_frame: number; // the first frame of its pose
   frame_offset: number; // from there; negative = in the wind-up or the move into the pose
   pose_value: PoseValueName;
@@ -62,7 +62,7 @@ type MovedValue = {
 };
 
 // The values that move. The others (the ball's) hold and jump whatever the pose says.
-const MOVED_VALUES: Partial<Record<PoseValueName, MovedValue>> = {
+const MOVED_VALUES: Partial<Record<FixedPoseValueName, MovedValue>> = {
   head_yaw_turns: { body_part: "head", min: -Infinity, max: Infinity },
   head_nod_turns: { body_part: "head", min: -Infinity, max: Infinity },
   head_roll_turns: { body_part: "head", min: -Infinity, max: Infinity },
@@ -73,6 +73,13 @@ const MOVED_VALUES: Partial<Record<PoseValueName, MovedValue>> = {
   arm_forearm_twist_turns: { body_part: "arm", min: -Infinity, max: Infinity },
   arm_wrist_turns: { body_part: "hand", min: -Infinity, max: Infinity },
 };
+// Every number of the row `face`: 0 = at rest, 1 = the named shape at its full strength.
+const MOVED_FACE_SHAPE: MovedValue = { body_part: "head", min: 0, max: 1 };
+
+function moved_value_of(name: PoseValueName): MovedValue | undefined {
+  if (row_of_pose_value(name) === "face") return MOVED_FACE_SHAPE;
+  return MOVED_VALUES[name as FixedPoseValueName];
+}
 
 function eased(kind: MoveKind, share_of_time: number): number {
   switch (kind) {
@@ -133,7 +140,7 @@ function key_stretch_at_frame(animation: DocumentAnimation, keys: readonly Anima
 export function moving_track_value_at_frame(animation: DocumentAnimation, track: AnimationTrack, part_weights: PartWeights, frame: number): number {
   const value = track_value_before_differences(animation, track, part_weights, frame);
   if (!is_pose_track(track)) return value;
-  const moved_value = MOVED_VALUES[track.pose_value];
+  const moved_value = moved_value_of(track.pose_value);
   if (moved_value === undefined) return value;
   const added_value = value_added_by_differences(animation, track.pose_value, frame);
   return Math.min(moved_value.max, Math.max(moved_value.min, value + added_value));
@@ -141,7 +148,7 @@ export function moving_track_value_at_frame(animation: DocumentAnimation, track:
 
 function value_added_by_differences(animation: DocumentAnimation, pose_value: PoseValueName, frame: number): number {
   let added_value = 0;
-  for (const placed of placed_differences_of_row(animation, ROW_OF_POSE_VALUE[pose_value])) {
+  for (const placed of placed_differences_of_row(animation, row_of_pose_value(pose_value))) {
     if (placed.frame === frame && placed.difference.pose_value === pose_value) added_value += placed.difference.added_value;
   }
   return added_value;
@@ -153,8 +160,8 @@ export function track_value_before_differences(animation: DocumentAnimation, tra
   if (track.keys.length === 0 || frame < track.keys[0].frame) return 0;
   const { value_before, key, next_key, held_frame_count } = key_stretch_at_frame(animation, track.keys, frame);
   if (!is_pose_track(track)) return key.value;
-  const moved_value = MOVED_VALUES[track.pose_value];
-  const row = ROW_OF_POSE_VALUE[track.pose_value];
+  const moved_value = moved_value_of(track.pose_value);
+  const row = row_of_pose_value(track.pose_value);
   const frames_after_key = frame - key.frame;
   if (moved_value === undefined || animation.pose_moves === undefined || frames_after_key === 0) return key.value;
 
@@ -189,7 +196,7 @@ export function frames_before_pose(animation: DocumentAnimation, row: PoseRow, p
   const move = pose_move_at_frame(animation, row, pose_frame);
   let most: FramesBeforePose | null = null;
   for (const track of tracks_of_row(animation, row)) {
-    if (MOVED_VALUES[track.pose_value] === undefined) continue;
+    if (moved_value_of(track.pose_value) === undefined) continue;
     const index = track.keys.findIndex((key) => key.frame === pose_frame);
     if (index === -1) continue;
     const key_before = track.keys.at(index - 1)!;

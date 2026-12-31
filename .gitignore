@@ -21,6 +21,7 @@ public/figure-front-and-side.jpg
 documents/converted-bone-trial.json
 documents/fitted-body-trial.json
 documents/character-1-trial.json
+documents/character-1-face-trial.json
 documents/bone-by-hand-*.json
 # Her whole body: stays out until she has clothes (plan-autodraw-own-repo.md Q18). `character-1-head-only` is tracked.
 documents/character-1.json

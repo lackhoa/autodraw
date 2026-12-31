@@ -3,7 +3,7 @@
 // timeline) and the sidebar on the left (the animation and the numbers). It shows a
 // PosePanelState and reports what the user does (PosePanelActions); what an action does to the
 // document and to the pose on screen is the sketchpad's.
-import { AnimationPoseBox, AnimationPoseValues, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE } from "./animation";
+import { AnimationPoseBox, AnimationPoseValues, POSE_ROWS, PoseRow, PoseValueName, pose_value_of, row_of_pose_value, shape_mix_value_name } from "./animation";
 import { pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, value_with_stored_decimals } from "./animation_edit";
 import { BodyPart, FramesBeforePose, MoveKind, PartWeight, PartWeights, PoseMoveSettings } from "./animation_moves";
 import { NumberField, create_number_field } from "./number_field";
@@ -17,6 +17,7 @@ export type PosePanelState = {
   frames_per_second: number;
   frame_count: number;
   rows: Record<PoseRow, PoseRowState>;
+  face_shape_names: string[]; // the numbers of the row `face`; it is hidden when there are none
   marked_row: PoseRow; // its numbers are shown and the buttons change it
   marked_pose: number | null; // index into the boxes of the marked row
   shown_frame: number; // of the marked pose, or of the wind-up or move into it
@@ -93,6 +94,7 @@ export const POSE_ROW_SETTINGS: Readonly<Record<PoseRow, PoseRowSettings>> = {
   head: { label: "head", gets_into: "the head gets", weighed_parts: ["head"] },
   eyes: { label: "eyes", gets_into: "the eyes get", weighed_parts: ["eyes"] },
   blink: { label: "blink", gets_into: "the blink gets", weighed_parts: [] },
+  face: { label: "face", gets_into: "the face gets", weighed_parts: ["head"] },
   arm: { label: "arm", gets_into: "the arm gets", weighed_parts: ["arm", "hand"] },
 };
 
@@ -112,6 +114,10 @@ const POSE_FIELDS: readonly PoseFieldSettings[] = [
   { pose_value: "arm_forearm_twist_turns", label: "forearm", shown_per_value: DEGREES_PER_TURN, min: -20, max: 155, unit: "\u00b0", title: "right arm: turns the palm from front to back" },
   { pose_value: "arm_wrist_turns", label: "wrist", shown_per_value: DEGREES_PER_TURN, min: -60, max: 60, unit: "\u00b0", title: "right arm: bends the hand, positive = toward the palm" },
 ];
+
+function face_shape_field(shape_name: string): PoseFieldSettings {
+  return { pose_value: shape_mix_value_name(shape_name), label: shape_name, shown_per_value: 100, min: 0, max: 100, unit: "%", title: "0 = at rest, 100 = full strength; on top of the toolbar's slider" };
+}
 
 const MOVE_KINDS: readonly { kind: MoveKind; label: string }[] = [
   { kind: "hold_then_jump", label: "hold, then jump" },
@@ -314,7 +320,16 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   // The numbers of the marked row. One drag of a number is one undo.
   const pose_value_list = add_row(sidebar, "pose_values");
   let dots_show_differences = false; // else whether the value is set in the marked pose
-  const pose_fields = POSE_FIELDS.map((settings) => {
+  const fixed_pose_fields = POSE_FIELDS.map(make_pose_field);
+  let shown_face_shape_names: string[] = [];
+  let face_shape_fields: ReturnType<typeof make_pose_field>[] = [];
+  function show_face_shapes(face_shape_names: string[]): void {
+    if (JSON.stringify(face_shape_names) === JSON.stringify(shown_face_shape_names)) return;
+    shown_face_shape_names = face_shape_names;
+    for (const { row } of face_shape_fields) row.remove();
+    face_shape_fields = face_shape_names.map(face_shape_field).map(make_pose_field);
+  }
+  function make_pose_field(settings: PoseFieldSettings) {
     const { pose_value, label } = settings;
     const row = document.createElement("div");
     row.className = "pose_value_row";
@@ -340,7 +355,7 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     set_dot.className = "pose_set_dot";
     pose_value_list.append(row);
     return { settings, row, field, copy_previous_button, copy_next_button, set_dot };
-  });
+  }
 
   // How she gets into the marked pose.
   const move_box = add_row(sidebar, "pose_move_box");
@@ -421,9 +436,9 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
   function largest_way_into_pose(state: PosePanelState): { size: number; unit: string } | null {
     if (state.set_values === null || state.marked_pose_values === null || state.previous_pose_values === null) return null;
     let largest: { size: number; unit: string } | null = null;
-    for (const { pose_value, shown_per_value, unit } of POSE_FIELDS) {
+    for (const { pose_value, shown_per_value, unit } of [...POSE_FIELDS, ...state.face_shape_names.map(face_shape_field)]) {
       if (!state.set_values.includes(pose_value)) continue;
-      const way = state.marked_pose_values[pose_value] - state.previous_pose_values[pose_value];
+      const way = pose_value_of(state.marked_pose_values, pose_value) - pose_value_of(state.previous_pose_values, pose_value);
       const size = Math.abs(way * shown_per_value);
       if (size > (largest?.size ?? 0)) largest = { size, unit };
     }
@@ -512,6 +527,9 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     const { marked_row, marked_pose, shown_frame, frame_count } = state;
     for (const row_timeline of row_timelines) {
       const { row, name_button, timeline } = row_timeline;
+      const is_hidden = row === "face" && state.face_shape_names.length === 0;
+      name_button.style.display = is_hidden ? "none" : "";
+      timeline.style.display = is_hidden ? "none" : "";
       const row_text = JSON.stringify([frame_count, state.rows[row]]);
       if (row_text !== row_timeline.made_from_text) {
         row_timeline.made_from_text = row_text;
@@ -551,10 +569,12 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
     show_move(state);
     // With no pose marked the numbers change what is on screen, whatever the switch says.
     dots_show_differences = state.changes_only_this_frame && marked_pose !== null;
-    for (const { settings, row, field, copy_previous_button, copy_next_button, set_dot } of pose_fields) {
+    show_face_shapes(state.face_shape_names);
+    for (const { settings, row, field, copy_previous_button, copy_next_button, set_dot } of [...fixed_pose_fields, ...face_shape_fields]) {
       const { pose_value, shown_per_value, unit } = settings;
-      row.hidden = ROW_OF_POSE_VALUE[pose_value] !== marked_row;
-      const is_set = state.set_values === null || state.set_values.includes(pose_value);
+      row.hidden = row_of_pose_value(pose_value) !== marked_row;
+      // The first pose sets every value, also a shape that has no track yet.
+      const is_set = state.set_values === null || state.marked_pose === 0 || state.set_values.includes(pose_value);
       const has_difference = dots_show_differences && state.values_with_difference.includes(pose_value);
       row.classList.toggle("runs_through", !is_set && !dots_show_differences);
       row.classList.toggle("has_difference", has_difference);
@@ -567,11 +587,12 @@ export function create_pose_panel(panel: HTMLElement, actions: PosePanelActions)
       else if (is_set) set_dot.title = "set in this pose, exact in its first frame; click: it runs through from the pose before";
       else set_dot.title = "runs through from the pose before; click or drag the number: set in this pose";
       // Off where there is nothing to copy: the two poses have the same value.
-      const previous_value = state.previous_pose_values?.[pose_value] ?? null;
-      copy_previous_button.disabled = dots_show_differences || previous_value === null || previous_value === state.pose_values[pose_value];
-      const next_value = state.next_pose_values?.[pose_value] ?? null;
-      copy_next_button.disabled = dots_show_differences || next_value === null || next_value === state.pose_values[pose_value];
-      const shown_value = state.pose_values[pose_value] * shown_per_value;
+      const value = pose_value_of(state.pose_values, pose_value);
+      const previous_value = state.previous_pose_values === null ? null : pose_value_of(state.previous_pose_values, pose_value);
+      copy_previous_button.disabled = dots_show_differences || previous_value === null || previous_value === value;
+      const next_value = state.next_pose_values === null ? null : pose_value_of(state.next_pose_values, pose_value);
+      copy_next_button.disabled = dots_show_differences || next_value === null || next_value === value;
+      const shown_value = value * shown_per_value;
       field.show_value(shown_value, `${Math.round(shown_value) + 0}${unit}`); // + 0: -0 reads 0
     }
   }

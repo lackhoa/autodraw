@@ -32,7 +32,7 @@
 
 import { Mat4, V3, mat4_has_identity_linear_part, mat4_identity, mat4_invert, mat4_multiply, mat4_transform_direction, mat4_transform_point, v3, v3_add, v3_cross, v3_dot, v3_length, v3_lerp, v3_normalize, v3_rotate_between_directions, v3_scale, v3_sub } from "./math";
 import type { Rgb } from "./vertex_sink";
-import type { DocumentAnimation } from "./animation";
+import { DocumentAnimation, HAIR_FLUTTER_SHAPE_NAME } from "./animation";
 import type { PartWeights } from "./animation_moves";
 // NOTE: ribbon.ts imports this module too (a cycle). It is safe because neither module
 // uses the other's exports while it is first evaluated, only inside functions.
@@ -518,6 +518,11 @@ export type SmoothKnot = { vertex: VertexId; stroke_a: StrokeId; stroke_b: Strok
 // `rest_mix`: a look that stays on. It is added to the mix a pose sets (shape_mixes_with_rest).
 // Absent = 0.
 export type NamedShape = { name: string; rest_mix?: number };
+
+// The shapes that are numbers of her face, in the pose panel and the toolbar: all but the hair flutter.
+export function face_shape_names(tablet_document: TabletDocument): string[] {
+  return (tablet_document.named_shapes ?? []).map((shape) => shape.name).filter((name) => name !== HAIR_FLUTTER_SHAPE_NAME);
+}
 
 // The mix of each named shape, by its name. An absent one is 0.
 export type ShapeMixes = Readonly<Record<string, number>>;

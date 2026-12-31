@@ -4,7 +4,7 @@
 //   node_modules/.bin/esbuild checks/check_animation_moves.ts --bundle --platform=node --format=esm --outfile=tmp/check_animation_moves.mjs && node tmp/check_animation_moves.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { AnimationPoseValues, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, held_pose_values_at_frame, is_pose_track, pose_boxes_of_row, shown_pose_values_at_frame } from "../src/animation";
+import { AnimationPoseValues, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, held_pose_values_at_frame, pose_value_of, row_of_pose_value, is_pose_track, pose_boxes_of_row, shown_pose_values_at_frame } from "../src/animation";
 import { all_rows_can_lose_frame, animation_with_in_between, animation_with_length_of_all_rows, animation_with_pose_end_moved, animation_with_pose_move, animation_with_pose_started, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_row_replaced, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, loop_part_after_edit, pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, poses_of_row } from "../src/animation_edit";
 import { HOLD_THEN_JUMP, MoveKind, PART_WEIGHTS_WHEN_NOT_SET, PartWeights, PoseMoveSettings, frames_before_pose, placed_differences } from "../src/animation_moves";
 import { animation_with_rows } from "../src/animation_older_files";
@@ -87,7 +87,7 @@ for (const kind of kinds) for (const move_frame_count of [1, 3, 24]) for (const 
     let animation: DocumentAnimation = start;
     for (const row of POSE_ROWS) for (let i = 0; i < pose_count(start, row); i++) animation = animation_with_pose_move(animation, row, i, move);
     assert_keys_are_exact(animation);
-    assert(shown(animation).every(({ shape_mixes, ...numbers }) => Object.values({ ...numbers, ...shape_mixes }).every(Number.isFinite)));
+    assert(shown(animation).every((values) => Object.values(values).every(Number.isFinite)));
     assert.deepEqual(held(animation), held(start));
     mix_count++;
   }
@@ -212,9 +212,11 @@ console.log("ok   differences add up in one frame, the hard ends hold");
 
 // Every edit, in every pose and frame of every row: the other rows play as before, the length stays,
 // and only "delete" loses a pose.
+// "jaw open" has no track in any of the animations: an edit gives it one.
+const EDITED_POSE_VALUES = [...Object.keys(ROW_OF_POSE_VALUE), "shape_mix:smile", "shape_mix:jaw open"] as PoseValueName[];
 function values_of_row(frames: readonly AnimationPoseValues[], row: PoseRow): number[][] {
-  const names = (Object.keys(ROW_OF_POSE_VALUE) as PoseValueName[]).filter((pose_value) => ROW_OF_POSE_VALUE[pose_value] === row);
-  return frames.map((values) => names.map((pose_value) => values[pose_value]));
+  const names = EDITED_POSE_VALUES.filter((pose_value) => row_of_pose_value(pose_value) === row);
+  return frames.map((values) => names.map((name) => pose_value_of(values, name)));
 }
 let edit_count = 0;
 function assert_edit_stays_in_row(before: DocumentAnimation, after: DocumentAnimation, edited_row: PoseRow, added_pose_count: number): void {
@@ -241,6 +243,7 @@ let in_all_rows: DocumentAnimation = {
     { pose_value: "eye_yaw_turns", keys: [{ frame: 0, value: 0 }, { frame: 10, value: 0.05 }, { frame: 11, value: -0.02 }] },
     { pose_value: "blink_weight", keys: [{ frame: 0, value: 0 }, { frame: 10, value: 1 }, { frame: 13, value: 0 }] },
     { pose_value: "arm_elbow_turns", keys: [{ frame: 0, value: 0 }, { frame: 10, value: 0.2 }] },
+    { pose_value: "shape_mix:smile", keys: [{ frame: 0, value: 0.1 }, { frame: 10, value: 0.9 }] },
     { pose_value: "ball_height_above_floor", keys: [{ frame: 4, value: 0.3 }] },
   ],
 };
@@ -273,8 +276,8 @@ for (const animation of edited_animations) for (const row of POSE_ROWS) {
       assert_holds_as_before(animation, without_pose, row, (frame) => frame >= box.first_frame && frame <= box.last_frame);
     }
     assert_edit_stays_in_row(animation, animation_with_pose_move(animation, row, i, full_move), row, 0);
-    for (const pose_value of Object.keys(ROW_OF_POSE_VALUE) as PoseValueName[]) {
-      if (ROW_OF_POSE_VALUE[pose_value] === row) assert_edit_stays_in_row(animation, animation_with_pose_value(animation, i, pose_value, 0.03), row, 0);
+    for (const pose_value of EDITED_POSE_VALUES) {
+      if (row_of_pose_value(pose_value) === row) assert_edit_stays_in_row(animation, animation_with_pose_value(animation, i, pose_value, 0.03), row, 0);
     }
   }
   for (let frame = 0; frame < animation.frame_count; frame++) {

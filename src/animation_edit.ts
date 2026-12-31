@@ -7,8 +7,8 @@
 // it runs through from the pose before. All values of the row are set in its first pose.
 // An edit of a row leaves the other rows and the length of the animation as they are. Only
 // animation_with_length_of_all_rows changes the length.
-// The named shapes are not part of a pose: their tracks stay as they are.
-import { AnimationKey, AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, AnimationTrack, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, animation_has_poses, held_pose_values_at_frame, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
+// The hair flutter is not part of a pose: its tracks stay as they are.
+import { AnimationKey, AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, AnimationTrack, DocumentAnimation, FixedPoseValueName, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, animation_has_poses, pose_value_of, row_of_pose_value,held_pose_values_at_frame, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
 import { HOLD_THEN_JUMP, PartWeights, PlacedDifference, PoseDifference, PoseMove, PoseMoveSettings, moving_track_value_at_frame, placed_differences_of_row, pose_index_of_difference_at_frame, track_value_before_differences } from "./animation_moves";
 
 // A pose of one row.
@@ -26,15 +26,17 @@ const NEW_ANIMATION_FRAMES_PER_SECOND = 12;
 // A value of a slider is stored with this many decimals: 10 / 360 has no end.
 const STORED_DECIMALS = 6;
 
-function pose_values_of_row(row: PoseRow): PoseValueName[] {
-  return (Object.keys(ROW_OF_POSE_VALUE) as PoseValueName[]).filter((name) => ROW_OF_POSE_VALUE[name] === row);
+// Of the row `face` the shapes that have a track: the document's list of shapes is not known here.
+function pose_values_of_row(animation: DocumentAnimation, row: PoseRow): PoseValueName[] {
+  if (row === "face") return tracks_of_row(animation, row).map((track) => track.pose_value);
+  return (Object.keys(ROW_OF_POSE_VALUE) as FixedPoseValueName[]).filter((name) => ROW_OF_POSE_VALUE[name] === row);
 }
 
 export function poses_of_row(animation: DocumentAnimation, row: PoseRow): AnimationPose[] {
   return pose_boxes_of_row(animation, row).map((box, i) => ({
     held_frame_count: frame_count_of_box(box),
     pose_values: held_pose_values_at_frame(animation, box.first_frame),
-    set_values: i === 0 ? pose_values_of_row(row) : pose_values_with_key_at(animation, row, box.first_frame),
+    set_values: i === 0 ? pose_values_of_row(animation, row) : pose_values_with_key_at(animation, row, box.first_frame),
     move: move_into_pose_at(animation, row, box.first_frame),
     differences: differences_of_pose_at(animation, row, box.first_frame),
   }));
@@ -80,13 +82,15 @@ export function animation_with_row_replaced(animation: DocumentAnimation, row: P
     frame_count += pose.held_frame_count;
   }
 
-  const names_in_row = pose_values_of_row(row);
+  // A shape of the row `face` that has no track yet is only in the poses.
+  const names_in_poses = poses.flatMap((pose) => [...pose.set_values, ...pose.differences.map((difference) => difference.pose_value)]);
+  const names_in_row = [...new Set([...pose_values_of_row(animation, row), ...names_in_poses])];
   const pose_values_with_track = animation.tracks.map((track) => track.pose_value);
   for (const name of names_in_row) {
     if (pose_values_with_track.includes(name)) continue;
     const is_set_later = poses.some((pose, i) => i > 0 && pose.set_values.includes(name));
     const has_difference = poses.some((pose) => pose.differences.some((difference) => difference.pose_value === name));
-    if (poses[0].pose_values[name] !== 0 || is_set_later || has_difference) pose_values_with_track.push(name);
+    if (pose_value_of(poses[0].pose_values, name) !== 0 || is_set_later || has_difference) pose_values_with_track.push(name);
   }
 
   const tracks: AnimationTrack[] = pose_values_with_track.map((track_name) => {
@@ -94,7 +98,7 @@ export function animation_with_row_replaced(animation: DocumentAnimation, row: P
     if (name === undefined) return animation.tracks.find((track) => track.pose_value === track_name)!;
     const keys: AnimationKey[] = [];
     for (const [i, pose] of poses.entries()) {
-      if (i === 0 || pose.set_values.includes(name)) keys.push({ frame: first_frames[i], value: pose.pose_values[name] });
+      if (i === 0 || pose.set_values.includes(name)) keys.push({ frame: first_frames[i], value: pose_value_of(pose.pose_values, name) });
     }
     return { pose_value: name, keys };
   });
@@ -131,13 +135,13 @@ function animation_without_these_differences(animation: DocumentAnimation, remov
 
 // Takes away everything that was added to the value in this frame.
 export function animation_without_difference_at_frame(animation: DocumentAnimation, frame: number, name: PoseValueName): DocumentAnimation {
-  const removed = placed_differences_of_row(animation, ROW_OF_POSE_VALUE[name]).filter((placed) => placed.frame === frame && placed.difference.pose_value === name);
+  const removed = placed_differences_of_row(animation, row_of_pose_value(name)).filter((placed) => placed.frame === frame && placed.difference.pose_value === name);
   return animation_without_these_differences(animation, removed);
 }
 
 // A difference for this frame, of the pose of its row that the frame belongs to.
 export function difference_at_frame(animation: DocumentAnimation, frame: number, pose_value: PoseValueName, added_value: number): PoseDifference {
-  const row = ROW_OF_POSE_VALUE[pose_value];
+  const row = row_of_pose_value(pose_value);
   const box = pose_boxes_of_row(animation, row)[pose_index_of_difference_at_frame(animation, row, frame)];
   let frame_offset = frame - box.first_frame;
   // The wind-up and the move into the first pose are the last frames of the loop.
@@ -159,7 +163,7 @@ export function animation_with_shown_value_at_frame(animation: DocumentAnimation
 
 // Sets the value in this pose of its row. It runs through into the poses after it, up to the next one that sets it.
 export function animation_with_pose_value(animation: DocumentAnimation, pose_index: number, name: PoseValueName, value: number): DocumentAnimation {
-  const row = ROW_OF_POSE_VALUE[name];
+  const row = row_of_pose_value(name);
   const poses = poses_of_row(animation, row);
   set_value_in_pose(poses[pose_index], name, value);
   return animation_with_row_replaced(animation, row, poses);
@@ -172,7 +176,7 @@ function set_value_in_pose(pose: AnimationPose, name: PoseValueName, value: numb
 
 // The value is no longer set in this pose: it runs through from the pose before. Not for the first pose.
 export function animation_with_pose_value_let_go(animation: DocumentAnimation, pose_index: number, name: PoseValueName): DocumentAnimation {
-  const row = ROW_OF_POSE_VALUE[name];
+  const row = row_of_pose_value(name);
   const poses = poses_of_row(animation, row);
   poses[pose_index].set_values = poses[pose_index].set_values.filter((set_name) => set_name !== name);
   return animation_with_row_replaced(animation, row, poses);
@@ -219,11 +223,11 @@ export function animation_with_in_between(animation: DocumentAnimation, row: Pos
   const before = poses[pose_index].pose_values;
   const after = poses[(pose_index + 1) % poses.length].pose_values;
   const pose_values = { ...before };
-  for (const name of pose_values_of_row(row)) pose_values[name] = (before[name] + after[name]) / 2;
+  for (const name of pose_values_of_row(animation, row)) pose_values[name] = (before[name] + after[name]) / 2;
   pose_values.ball_is_held = before.ball_is_held;
   const ball_stays_in_the_air = before.ball_is_held === 0 && after.ball_is_held === 0;
   if (!ball_stays_in_the_air) pose_values.ball_height_above_floor = before.ball_height_above_floor;
-  const set_values = pose_values_of_row(row).filter((name) => pose_values[name] !== before[name]);
+  const set_values = pose_values_of_row(animation, row).filter((name) => pose_values[name] !== before[name]);
   poses[pose_index].held_frame_count--;
   poses.splice(pose_index + 1, 0, { held_frame_count: 1, pose_values, set_values, move: { ...HOLD_THEN_JUMP }, differences: [] });
   return animation_with_row_replaced(animation, row, poses);
