@@ -1538,9 +1538,13 @@ export function set_stored_document_of_copy(copy: TabletDocument, source: Tablet
 }
 
 // Measured as stored, so that a blink, a named shape or a pose never switches a patch's grid.
+// The patches of a lid that blinks (Stroke.closes_onto_stroke) never count as small: they are
+// short only while the eye is open, and where a coarse and a full grid share a bent line the
+// surface has a crack, through which the iris showed.
 function patch_is_small(patch: Patch, tablet_document: TabletDocument): boolean {
   // NOTE: the pose is kept per document object (blink, named shapes, bone turns), so this new object has none.
   const as_stored: TabletDocument = { ...(stored_document_of_copy.get(tablet_document) ?? tablet_document) };
+  if (patch.strokes.some((stroke_id) => stroke_by_id(as_stored, stroke_id).closes_onto_stroke !== undefined)) return false;
   const fill = resolve_patch_fill(patch, as_stored);
   if (fill === null || fill.kind === "loft") return false;
   return fill.sides.every((side) => {
