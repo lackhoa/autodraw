@@ -660,7 +660,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     return { is_held: pose_values.ball_is_held === 1, height_above_floor: pose_values.ball_height_above_floor };
   }
   // The eye turns and the ball's place as the page shows them now: a kept copy still has those it was
-  // last drawn with. Only what follows them is checked and built again. The blink and the moved shape
+  // last drawn with. Only what follows them is checked and built again. The blink and the named shapes
   // are in the copy already (rest_in_shape).
   function set_shown_pose_values_on_posed_copy(copy: TabletDocument, body_pose: BodyPose): void {
     const last_drawn_pose = pose_key(copy);
@@ -6609,8 +6609,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     if (pose_fields_change_only_this_frame) return pose_index_of_difference_at_frame(animation, marked_row, frame);
     return pose_box_index_at_frame(pose_boxes_of_row(animation, marked_row), frame);
   }
-  // Shows the pose of one frame of the animation and keeps it, the loop stopped and the moved shape
-  // at rest.
+  // Shows the pose of one frame of the animation and keeps it, the loop stopped and the named shapes
+  // at rest (their rest_mix still counts).
   function hold_frame(frame: number): void {
     marked_pose_index = pose_index_to_mark(edited_animation(), frame);
     shown_frame = frame;

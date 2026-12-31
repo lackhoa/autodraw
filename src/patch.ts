@@ -1111,7 +1111,7 @@ const NOT_CHECKED_IN_ANY_PASS = -1;
 
 // The turned copy (turned_copy.ts) starts with the finished surfaces of `rest`, and with `turned_grids` in the
 // place of those that a pose moves. Its points are moved already, so nothing is compared, except what a
-// blink, the moved shape or a bone turn may change later.
+// blink, a named shape or a bone turn may change later.
 export function take_turned_patch_grids(copy: TabletDocument, rest: TabletDocument, turned_grids: ReadonlyMap<Patch, { fill: PatchFill; grid: SurfaceGrid }>): void {
   const copy_cache = document_patch_geometry_cache(copy);
   begin_patch_geometry_check_pass(copy_cache, copy);
@@ -1155,7 +1155,7 @@ export function line_samples_if_not_cubic(stroke: Stroke, tablet_document: Table
   return turned_line_samples_by_document.get(tablet_document)?.get(stroke.id) ?? null;
 }
 
-// What can look different in another pose (blink, moved shape, bone turns), whatever the pose is
+// What can look different in another pose (blink, named shapes, bone turns), whatever the pose is
 // now; everything else in the document draws the same in every pose.
 type PoseFollowers = { version_of_edit: number; strokes: Set<StrokeId>; patches: Set<Patch> };
 const pose_followers_by_document = new WeakMap<TabletDocument, PoseFollowers>();
@@ -1537,9 +1537,9 @@ export function set_stored_document_of_copy(copy: TabletDocument, source: Tablet
   stored_document_of_copy.set(copy, stored_document_of_copy.get(source) ?? source);
 }
 
-// Measured as stored, so that a blink, the moved shape or a pose never switches a patch's grid.
+// Measured as stored, so that a blink, a named shape or a pose never switches a patch's grid.
 function patch_is_small(patch: Patch, tablet_document: TabletDocument): boolean {
-  // NOTE: the pose is kept per document object (blink, moved shape, bone turns), so this new object has none.
+  // NOTE: the pose is kept per document object (blink, named shapes, bone turns), so this new object has none.
   const as_stored: TabletDocument = { ...(stored_document_of_copy.get(tablet_document) ?? tablet_document) };
   const fill = resolve_patch_fill(patch, as_stored);
   if (fill === null || fill.kind === "loft") return false;
