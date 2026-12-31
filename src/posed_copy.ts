@@ -377,7 +377,10 @@ function store_mirrored_half(copy: TabletDocument, stored: TabletDocument): void
     const mirrored: Vertex = { ...vertex, id: copy.next_vertex_id++, position: mirrored_across_midline(vertex.position) };
     delete mirrored.name;
     if (vertex.bone_id === EYEBALL_BONE_ID) mirrored.bone_id = MIRRORED_EYEBALL_BONE_ID;
-    if (vertex.moved_shape_offset !== undefined) mirrored.moved_shape_offset = mirrored_across_midline(vertex.moved_shape_offset);
+    if (vertex.shape_offsets !== undefined) {
+      const offsets_by_shape = Object.entries(vertex.shape_offsets);
+      mirrored.shape_offsets = Object.fromEntries(offsets_by_shape.map(([shape_name, offset]) => [shape_name, mirrored_across_midline(offset)]));
+    }
     mirrored_vertex_ids.set(id, mirrored.id);
     copy.vertices.push(mirrored);
     return mirrored.id;
@@ -394,9 +397,11 @@ function store_mirrored_half(copy: TabletDocument, stored: TabletDocument): void
       d0: mirrored_across_midline(stroke.d0), d3: mirrored_across_midline(stroke.d3),
     };
     delete mirrored.name;
-    const moved_offsets = stroke.moved_shape_handle_offsets;
-    if (moved_offsets !== undefined) {
-      mirrored.moved_shape_handle_offsets = { d0: mirrored_across_midline(moved_offsets.d0), d3: mirrored_across_midline(moved_offsets.d3) };
+    if (stroke.shape_handle_offsets !== undefined) {
+      const offsets_by_shape = Object.entries(stroke.shape_handle_offsets);
+      mirrored.shape_handle_offsets = Object.fromEntries(offsets_by_shape.map(([shape_name, offsets]) => {
+        return [shape_name, { d0: mirrored_across_midline(offsets.d0), d3: mirrored_across_midline(offsets.d3) }];
+      }));
     }
     mirrored_stroke_ids.set(stroke.id, mirrored.id);
     mirrored_strokes.push(mirrored);

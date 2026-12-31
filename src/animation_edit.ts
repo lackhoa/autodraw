@@ -7,7 +7,7 @@
 // it runs through from the pose before. All values of the row are set in its first pose.
 // An edit of a row leaves the other rows and the length of the animation as they are. Only
 // animation_with_length_of_all_rows changes the length.
-// The moved shape is not part of a pose: its tracks stay as they are.
+// The named shapes are not part of a pose: their tracks stay as they are.
 import { AnimationKey, AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, AnimationTrack, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, animation_has_poses, held_pose_values_at_frame, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
 import { HOLD_THEN_JUMP, PartWeights, PlacedDifference, PoseDifference, PoseMove, PoseMoveSettings, moving_track_value_at_frame, placed_differences_of_row, pose_index_of_difference_at_frame, track_value_before_differences } from "./animation_moves";
 
@@ -89,9 +89,9 @@ export function animation_with_row_replaced(animation: DocumentAnimation, row: P
     if (poses[0].pose_values[name] !== 0 || is_set_later || has_difference) pose_values_with_track.push(name);
   }
 
-  const tracks: AnimationTrack[] = pose_values_with_track.map((name) => {
-    const is_in_row = name !== "moved_shape_mix" && names_in_row.includes(name);
-    if (!is_in_row) return animation.tracks.find((track) => track.pose_value === name)!;
+  const tracks: AnimationTrack[] = pose_values_with_track.map((track_name) => {
+    const name = names_in_row.find((name_in_row) => name_in_row === track_name);
+    if (name === undefined) return animation.tracks.find((track) => track.pose_value === track_name)!;
     const keys: AnimationKey[] = [];
     for (const [i, pose] of poses.entries()) {
       if (i === 0 || pose.set_values.includes(name)) keys.push({ frame: first_frames[i], value: pose.pose_values[name] });

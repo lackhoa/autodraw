@@ -2,10 +2,10 @@
 // turned points of the drawing. They are finished once, at rest, and a pose turns their points, each by
 // the weights of its place at rest. No pin is put back: a pinned point turns like the line it is on.
 // The page makes every posed copy this way.
-// The blink and the moved shape change her at rest (rest_in_shape), and that is turned. The eyeballs turn with their bone.
+// The blink and the named shapes change her at rest (rest_in_shape), and that is turned. The eyeballs turn with their bone.
 import {
   EYEBALL_BONE_ID, Layer, MIRRORED_EYEBALL_BONE_ID, Patch, PatchId, SKULL_BONE_ID, Stroke, StrokeId, TabletDocument, VertexId,
-  bezier_point, bezier_tangent, mirrored_across_midline, patch_has_mirrored_picture, patch_layer, set_blink_weight, set_moved_shape_mix, set_stroke_world_handle_offsets,
+  bezier_point, bezier_tangent, mirrored_across_midline, patch_has_mirrored_picture, patch_layer, ShapeMixes, set_blink_weight, set_shape_mixes, shape_mixes_key,set_stroke_world_handle_offsets,
   set_vertex_world_position, stroke_by_id, stroke_control_points, stroke_has_mirrored_picture, stroke_world_handle_offsets, vertex_by_id, vertex_world_position,
 } from "./document";
 import { V3, v3_add, v3_cross, v3_length, v3_normalize, v3_scale, v3_sub } from "./math";
@@ -229,7 +229,8 @@ function finish_at_rest(rest: TabletDocument, other_shapes: readonly TabletDocum
 }
 
 // `blinking`: the document `shaped` got its points from. It blinks beside its stored numbers, as the drawing does.
-type RestInShape = { blink_weight: number; moved_shape_mix: number; blinking: TabletDocument; shaped: TabletDocument };
+// `shape_mixes_text`: the mixes of the named shapes, as shape_mixes_key.
+type RestInShape = { blink_weight: number; shape_mixes_text: string; blinking: TabletDocument; shaped: TabletDocument };
 const rests_in_shape = new WeakMap<TabletDocument, RestInShape[]>();
 
 function line_is_drawn_the_same(stroke: Stroke, a: TabletDocument, b: TabletDocument): boolean {
@@ -238,28 +239,29 @@ function line_is_drawn_the_same(stroke: Stroke, a: TabletDocument, b: TabletDocu
   return points_equal(points_a.p0, points_b.p0) && points_equal(points_a.p1, points_b.p1) && points_equal(points_a.p2, points_b.p2) && points_equal(points_a.p3, points_b.p3);
 }
 
-// `rest` with this blink and moved shape worked into its points and handles, finished for turned_copy_of: the
+// `rest` with this blink and these named shapes worked into its points and handles, finished for turned_copy_of: the
 // copy made from it must not blink again. The lines and surfaces that they leave as they are, are those of `rest`,
-// and what only the blink or only the moved shape changes is taken from a shape made before with the same one.
-export function rest_in_shape(rest: TabletDocument, blink_weight: number, moved_shape_mix: number): TabletDocument {
-  if (blink_weight === 0 && moved_shape_mix === 0) return rest;
+// and what only the blink or only the named shapes change is taken from a shape made before with the same one.
+export function rest_in_shape(rest: TabletDocument, blink_weight: number, shape_mixes: ShapeMixes): TabletDocument {
+  const shape_mixes_text = shape_mixes_key(shape_mixes);
+  if (blink_weight === 0 && shape_mixes_text === "") return rest;
   let kept_shapes = rests_in_shape.get(rest);
   if (kept_shapes === undefined) {
-    kept_shapes = [{ blink_weight: 0, moved_shape_mix: 0, blinking: rest, shaped: rest }];
+    kept_shapes = [{ blink_weight: 0, shape_mixes_text: "", blinking: rest, shaped: rest }];
     rests_in_shape.set(rest, kept_shapes);
   }
   const with_same_blink = kept_shapes.filter((shape) => shape.blink_weight === blink_weight);
-  const kept = with_same_blink.find((shape) => shape.moved_shape_mix === moved_shape_mix);
+  const kept = with_same_blink.find((shape) => shape.shape_mixes_text === shape_mixes_text);
   if (kept !== undefined) return kept.shaped;
   const sources = [kept_shapes[0]];
   if (with_same_blink.length > 0) sources.push(with_same_blink[0]);
-  const with_same_moved_shape = kept_shapes.find((shape) => shape.moved_shape_mix === moved_shape_mix);
-  if (with_same_moved_shape !== undefined) sources.push(with_same_moved_shape);
+  const with_same_shape_mixes = kept_shapes.find((shape) => shape.shape_mixes_text === shape_mixes_text);
+  if (with_same_shape_mixes !== undefined) sources.push(with_same_shape_mixes);
 
   const blinking: TabletDocument = { ...rest };
   set_stored_document_of_copy(blinking, rest);
   set_blink_weight(blinking, blink_weight);
-  set_moved_shape_mix(blinking, moved_shape_mix);
+  set_shape_mixes(blinking, shape_mixes);
   take_built_patch_geometries(blinking, () => rest);
   update_pinned_vertex_positions(blinking);
 
@@ -296,7 +298,7 @@ export function rest_in_shape(rest: TabletDocument, blink_weight: number, moved_
   set_shared_strokes(shaped, rest, unchanged_strokes);
   set_on_surface_samples_trusted(shaped, true); // it does not change any more
   finished_at_rest_by_document.set(shaped, finish_at_rest(shaped, sources.map((source) => source.shaped)));
-  kept_shapes.push({ blink_weight, moved_shape_mix, blinking, shaped });
+  kept_shapes.push({ blink_weight, shape_mixes_text, blinking, shaped });
   return shaped;
 }
 

@@ -4,7 +4,7 @@
 //   node_modules/.bin/esbuild checks/check_animation_moves.ts --bundle --platform=node --format=esm --outfile=tmp/check_animation_moves.mjs && node tmp/check_animation_moves.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { AnimationPoseValues, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, held_pose_values_at_frame, pose_boxes_of_row, shown_pose_values_at_frame } from "../src/animation";
+import { AnimationPoseValues, DocumentAnimation, POSE_ROWS, PoseRow, PoseValueName, ROW_OF_POSE_VALUE, held_pose_values_at_frame, is_pose_track, pose_boxes_of_row, shown_pose_values_at_frame } from "../src/animation";
 import { all_rows_can_lose_frame, animation_with_in_between, animation_with_length_of_all_rows, animation_with_pose_end_moved, animation_with_pose_move, animation_with_pose_started, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_row_replaced, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, loop_part_after_edit, pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, poses_of_row } from "../src/animation_edit";
 import { HOLD_THEN_JUMP, MoveKind, PART_WEIGHTS_WHEN_NOT_SET, PartWeights, PoseMoveSettings, frames_before_pose, placed_differences } from "../src/animation_moves";
 import { animation_with_rows } from "../src/animation_older_files";
@@ -31,7 +31,7 @@ function yaw(animation: DocumentAnimation, weights: PartWeights = WEIGHTS): numb
 function assert_keys_are_exact(animation: DocumentAnimation): void {
   const frames = shown(animation);
   for (const track of animation.tracks) {
-    if (track.pose_value === "moved_shape_mix") continue;
+    if (!is_pose_track(track)) continue;
     for (const key of track.keys) assert.equal(frames[key.frame][track.pose_value], key.value, `${track.pose_value} at ${key.frame}`);
   }
 }
@@ -87,7 +87,7 @@ for (const kind of kinds) for (const move_frame_count of [1, 3, 24]) for (const 
     let animation: DocumentAnimation = start;
     for (const row of POSE_ROWS) for (let i = 0; i < pose_count(start, row); i++) animation = animation_with_pose_move(animation, row, i, move);
     assert_keys_are_exact(animation);
-    assert(shown(animation).every((values) => Object.values(values).every(Number.isFinite)));
+    assert(shown(animation).every(({ shape_mixes, ...numbers }) => Object.values({ ...numbers, ...shape_mixes }).every(Number.isFinite)));
     assert.deepEqual(held(animation), held(start));
     mix_count++;
   }
@@ -123,7 +123,7 @@ function assert_added(animation: DocumentAnimation, without: DocumentAnimation, 
 function assert_plays_the_same(one: DocumentAnimation, other: DocumentAnimation): void {
   const other_frames = shown(other);
   for (const [frame, values] of shown(one).entries()) {
-    for (const pose_value of Object.keys(values) as PoseValueName[]) assert(Math.abs(values[pose_value] - other_frames[frame][pose_value]) < 1e-12, `${pose_value} at ${frame}`);
+    for (const pose_value of Object.keys(ROW_OF_POSE_VALUE) as PoseValueName[]) assert(Math.abs(values[pose_value] - other_frames[frame][pose_value]) < 1e-12, `${pose_value} at ${frame}`);
   }
 }
 

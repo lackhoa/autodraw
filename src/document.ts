@@ -96,11 +96,11 @@ export type Vertex = {
   // (VertexPin) stores neither and reads its host's profile instead.
   width?: number; // absent = DEFAULT_JUNCTION_WIDTH
   fade?: number; // absent = 0
-  // The moved shape (plan-hair-locks-made-by-claude Q4): how far the vertex is from
-  // `position` in it, in the bone's space. The page draws `position` plus this times its mix
-  // (set_moved_shape_mix). Stored as a difference, so an edit of the rest shape moves both
-  // shapes. Absent = it does not move.
-  moved_shape_offset?: V3;
+  // How far the vertex is from `position` in each named shape (TabletDocument.named_shapes), by
+  // the shape's name, in the bone's space. The page draws `position` plus, for every shape, this
+  // times the shape's mix (set_shape_mixes). Stored as a difference, so an edit of the rest shape
+  // moves all shapes. A shape that is absent does not move the vertex.
+  shape_offsets?: Record<string, V3>;
 };
 
 export type Stroke = {
@@ -115,9 +115,9 @@ export type Stroke = {
   // Revisit with the mandible bone.
   d0: V3; // p1 = (2*p0 + p3)/3 + d0 (meters, turned by the bone)
   d3: V3; // p2 = (p0 + 2*p3)/3 + d3
-  // The moved shape's handles, as differences from d0 and d3 in the same space (see
-  // Vertex.moved_shape_offset). Absent = the offsets stay as they are while the ends move.
-  moved_shape_handle_offsets?: StrokeHandleOffsets;
+  // The handles in each named shape, by its name, as differences from d0 and d3 in the same space
+  // (see Vertex.shape_offsets). Absent = the offsets stay as they are while the ends move.
+  shape_handle_offsets?: Record<string, StrokeHandleOffsets>;
   name?: string; // optional label drawn at the curve's midpoint (absent = unnamed)
   midline?: boolean; // the whole curve lies in x = 0: both endpoints and both handles (Q69)
   // Width profile (stroke_width_profile): the two end numbers are the end vertices' widths,
@@ -512,6 +512,16 @@ export type Sphere = {
 
 export type SmoothKnot = { vertex: VertexId; stroke_a: StrokeId; stroke_b: StrokeId };
 
+// A second shape of the drawing, blended in by a number, its mix (Vertex.shape_offsets,
+// Stroke.shape_handle_offsets): 0 = the rest shape as stored, 1 = this shape; below 0 and above 1
+// it goes on along the same way. Several at once add up.
+// `rest_mix`: a look that stays on. It is added to the mix a pose sets (shape_mixes_with_rest).
+// Absent = 0.
+export type NamedShape = { name: string; rest_mix?: number };
+
+// The mix of each named shape, by its name. An absent one is 0.
+export type ShapeMixes = Readonly<Record<string, number>>;
+
 export type TabletDocument = {
   next_vertex_id: VertexId; // counters only ever grow — ids are never reused
   next_stroke_id: StrokeId;
@@ -525,6 +535,8 @@ export type TabletDocument = {
   patches: Patch[];
   spheres: Sphere[];
   animations: DocumentAnimation[]; // stored loops over the page's pose values (animation.ts)
+  // No two have the same name. Absent = none.
+  named_shapes?: NamedShape[];
   // Positions in meters at rest. Drawings without a rig use the original joint settings.
   pose_rig?: {
     neck_base: V3;
@@ -710,7 +722,7 @@ export function bone_is_turned_by_page(tablet_document: TabletDocument, bone_id:
 // The pose the document is drawn in, as text: the same text for the same pose.
 export function pose_key(tablet_document: TabletDocument): string {
   const { on_stored_side } = bone_turns_by_document.get(tablet_document) ?? NO_BONE_TURNS;
-  return JSON.stringify([blink_weight_of(tablet_document), moved_shape_mix_of(tablet_document), on_stored_side]);
+  return JSON.stringify([blink_weight_of(tablet_document), active_shape_mixes_of(tablet_document), on_stored_side]);
 }
 
 // The blink a page set on its document (plan-native-head-blink.md), kept beside the
@@ -721,47 +733,79 @@ export function pose_key(tablet_document: TabletDocument): string {
 // - blinked_vertex_positions: where the pin pass put each vertex pinned on a blinking line
 //   (update_pinned_vertex_positions, Q4), in the vertex's bone space, read in place of the
 //   stored position; the stored one stays where the open lid puts it. Read only while
-//   blink_weight or moved_shape_mix is not 0: the pins on lines that go to their moved shape
+//   blink_weight or a shape's mix is not 0: the pins on lines that go to a named shape
 //   are kept here too.
-// - moved_shape_mix: 0 = the rest shape as stored, 1 = the moved shape (Vertex.moved_shape_offset,
-//   Stroke.moved_shape_handle_offsets); below 0 and above 1 it goes on along the same way.
-type DocumentBlinkPose = { blink_weight: number; moved_shape_mix: number; blinked_vertex_positions: Map<VertexId, V3> };
+// - active_shape_mixes: the named shapes whose mix is not 0, in the order of the document's list,
+//   so the same mixes always add up to the same numbers.
+type ActiveShapeMix = { shape_name: string; mix: number };
+type DocumentBlinkPose = { blink_weight: number; active_shape_mixes: readonly ActiveShapeMix[]; blinked_vertex_positions: Map<VertexId, V3> };
 const blink_pose_by_document = new WeakMap<TabletDocument, DocumentBlinkPose>();
+const NO_SHAPE_MIXES: readonly ActiveShapeMix[] = [];
 
-// With both numbers at 0 every blinked position is forgotten. Otherwise they are kept, as the
+// With every number at 0 every blinked position is forgotten. Otherwise they are kept, as the
 // pin pass's starting point (it settles a chain of pins in fewer sweeps from there).
-function set_blink_pose(tablet_document: TabletDocument, blink_weight: number, moved_shape_mix: number): void {
+function set_blink_pose(tablet_document: TabletDocument, blink_weight: number, active_shape_mixes: readonly ActiveShapeMix[]): void {
   const pose = blink_pose_by_document.get(tablet_document);
-  const is_at_rest = blink_weight === 0 && moved_shape_mix === 0;
+  const is_at_rest = blink_weight === 0 && active_shape_mixes.length === 0;
   let blinked_vertex_positions = new Map<VertexId, V3>();
   if (!is_at_rest && pose !== undefined) blinked_vertex_positions = pose.blinked_vertex_positions;
-  blink_pose_by_document.set(tablet_document, { blink_weight, moved_shape_mix, blinked_vertex_positions });
+  blink_pose_by_document.set(tablet_document, { blink_weight, active_shape_mixes, blinked_vertex_positions });
 }
 
 export function set_blink_weight(tablet_document: TabletDocument, blink_weight: number): void {
-  set_blink_pose(tablet_document, blink_weight, moved_shape_mix_of(tablet_document));
+  set_blink_pose(tablet_document, blink_weight, active_shape_mixes_of(tablet_document));
 }
 
-export function set_moved_shape_mix(tablet_document: TabletDocument, moved_shape_mix: number): void {
-  set_blink_pose(tablet_document, blink_weight_of(tablet_document), moved_shape_mix);
+// The mixes the document is drawn with, all of them: rest_mix is not added here
+// (shape_mixes_with_rest). A name that is not in the document's list does nothing.
+export function set_shape_mixes(tablet_document: TabletDocument, shape_mixes: ShapeMixes): void {
+  const active_shape_mixes: ActiveShapeMix[] = [];
+  for (const shape of tablet_document.named_shapes ?? []) {
+    const mix = shape_mixes[shape.name] ?? 0;
+    if (mix !== 0) active_shape_mixes.push({ shape_name: shape.name, mix });
+  }
+  set_blink_pose(tablet_document, blink_weight_of(tablet_document), active_shape_mixes);
+}
+
+// The mixes a pose is drawn with: what the pose sets, on top of each shape's rest_mix.
+export function shape_mixes_with_rest(tablet_document: TabletDocument, shape_mixes: ShapeMixes): ShapeMixes {
+  const with_rest: Record<string, number> = {};
+  for (const shape of tablet_document.named_shapes ?? []) {
+    with_rest[shape.name] = (shape.rest_mix ?? 0) + (shape_mixes[shape.name] ?? 0);
+  }
+  return with_rest;
+}
+
+// The same text for the same mixes, whatever their order; a mix of 0 is left out.
+export function shape_mixes_key(shape_mixes: ShapeMixes): string {
+  const active_entries = Object.entries(shape_mixes).filter(([, mix]) => mix !== 0);
+  if (active_entries.length === 0) return "";
+  return JSON.stringify(active_entries.sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 export function blink_weight_of(tablet_document: TabletDocument): number {
   return blink_pose_by_document.get(tablet_document)?.blink_weight ?? 0;
 }
 
-function moved_shape_mix_of(tablet_document: TabletDocument): number {
-  return blink_pose_by_document.get(tablet_document)?.moved_shape_mix ?? 0;
+function active_shape_mixes_of(tablet_document: TabletDocument): readonly ActiveShapeMix[] {
+  return blink_pose_by_document.get(tablet_document)?.active_shape_mixes ?? NO_SHAPE_MIXES;
 }
 
-export function document_has_moved_shape(tablet_document: TabletDocument): boolean {
-  if (tablet_document.vertices.some((vertex) => vertex.moved_shape_offset !== undefined)) return true;
-  return tablet_document.strokes.some((stroke) => stroke.moved_shape_handle_offsets !== undefined);
+// Whether a named shape's mix is not 0.
+export function document_is_drawn_in_shapes(tablet_document: TabletDocument): boolean {
+  return active_shape_mixes_of(tablet_document).length > 0;
 }
 
-// Whether the pose draws any line away from its stored shape: the blink, or the moved shape.
+// Whether the document has this named shape and a vertex or stroke that moves in it.
+export function named_shape_moves_something(tablet_document: TabletDocument, shape_name: string): boolean {
+  if (!(tablet_document.named_shapes ?? []).some((shape) => shape.name === shape_name)) return false;
+  if (tablet_document.vertices.some((vertex) => vertex.shape_offsets?.[shape_name] !== undefined)) return true;
+  return tablet_document.strokes.some((stroke) => stroke.shape_handle_offsets?.[shape_name] !== undefined);
+}
+
+// Whether the pose draws any line away from its stored shape: the blink, or a named shape.
 export function pose_moves_strokes(tablet_document: TabletDocument): boolean {
-  if (moved_shape_mix_of(tablet_document) !== 0 && document_has_moved_shape(tablet_document)) return true;
+  if (active_shape_mixes_of(tablet_document).some(({ shape_name }) => named_shape_moves_something(tablet_document, shape_name))) return true;
   return blink_moves_strokes(tablet_document);
 }
 
@@ -793,19 +837,38 @@ export function forget_blinked_vertex_positions(tablet_document: TabletDocument,
 }
 
 // The vertex's position in its bone's space as it is drawn: its blinked position while it
-// has one and the pose is not at rest, else its place between the rest and the moved shape.
+// has one and the pose is not at rest, else its place in the named shapes that are mixed in.
 function vertex_drawn_position_in_bone(tablet_document: TabletDocument, vertex: Vertex): V3 {
   const pose = blink_pose_by_document.get(tablet_document);
   if (pose === undefined) return vertex.position;
-  if (pose.blink_weight === 0 && pose.moved_shape_mix === 0) return vertex.position;
-  return pose.blinked_vertex_positions.get(vertex.id) ?? moved_toward_moved_shape(vertex.position, vertex.moved_shape_offset, pose.moved_shape_mix);
+  if (pose.blink_weight === 0 && pose.active_shape_mixes.length === 0) return vertex.position;
+  return pose.blinked_vertex_positions.get(vertex.id) ?? vertex_position_in_shapes(vertex, pose.active_shape_mixes);
 }
 
-// A stored point or handle offset at a mix. At 0, or with nothing stored to move it, the
-// stored numbers themselves.
-function moved_toward_moved_shape(stored: V3, moved_shape_offset: V3 | undefined, moved_shape_mix: number): V3 {
-  if (moved_shape_offset === undefined || moved_shape_mix === 0) return stored;
-  return v3_add(stored, v3_scale(moved_shape_offset, moved_shape_mix));
+// The stored position plus, for every named shape, its offset times its mix. With no mix, or
+// nothing stored to move it, the stored numbers themselves.
+function vertex_position_in_shapes(vertex: Vertex, active_shape_mixes: readonly ActiveShapeMix[]): V3 {
+  if (vertex.shape_offsets === undefined) return vertex.position;
+  let position = vertex.position;
+  for (const { shape_name, mix } of active_shape_mixes) {
+    const offset = vertex.shape_offsets[shape_name];
+    if (offset !== undefined) position = v3_add(position, v3_scale(offset, mix));
+  }
+  return position;
+}
+
+// The stored handle offsets, moved as vertex_position_in_shapes moves a vertex.
+function stroke_handle_offsets_in_shapes(stroke: Stroke, active_shape_mixes: readonly ActiveShapeMix[]): StrokeHandleOffsets {
+  let d0 = stroke.d0;
+  let d3 = stroke.d3;
+  if (stroke.shape_handle_offsets === undefined) return { d0, d3 };
+  for (const { shape_name, mix } of active_shape_mixes) {
+    const offsets = stroke.shape_handle_offsets[shape_name];
+    if (offsets === undefined) continue;
+    d0 = v3_add(d0, v3_scale(offsets.d0, mix));
+    d3 = v3_add(d3, v3_scale(offsets.d3, mix));
+  }
+  return { d0, d3 };
 }
 
 // The rotation and translation of a turn (see BoneTurn), column-major.
@@ -919,17 +982,17 @@ function bone_offset_in_world(world_from_bone_transform: Mat4, offset: V3): V3 {
 // numbers on purpose: x = 0 of the bone's space, and an average, mean the same in it.)
 type StrokeWorldEndsAndOffsets = { p0: V3; p3: V3; d0: V3; d3: V3 };
 
-// The stroke as stored, at the document's moved_shape_mix, and then blinked
+// The stroke as stored, in the document's named shapes at their mixes, and then blinked
 // (blinked_stroke_world_ends_and_offsets); with the pose at rest exactly the stored one.
 function stroke_world_ends_and_offsets(stroke: Stroke, tablet_document: TabletDocument, bone_turns: readonly BoneTurn[]): StrokeWorldEndsAndOffsets {
   const as_stored = stored_stroke_world_ends_and_offsets(stroke, tablet_document, bone_turns);
   const pose = blink_pose_by_document.get(tablet_document);
   if (pose === undefined) return as_stored;
-  if (pose.blink_weight === 0 && pose.moved_shape_mix === 0) return as_stored;
+  if (pose.blink_weight === 0 && pose.active_shape_mixes.length === 0) return as_stored;
   return blinked_stroke_world_ends_and_offsets(stroke, tablet_document, bone_turns, as_stored, pose);
 }
 
-// The blink, on a stroke as stored and at the moved shape's mix (plan-native-head-blink.md):
+// The blink, on a stroke as stored and in the named shapes (plan-native-head-blink.md):
 // - a stroke that closes onto another (stroke_closes_onto) has each handle offset mixed in
 //   world space, (1 - w) * its own + w * the other's as stored; the ends are shared, so only
 //   the handles differ. The other stroke is read as stored, never blinked itself;
@@ -971,15 +1034,14 @@ function blinked_stroke_world_ends_and_offsets(
 }
 
 // The stroke's ends and offsets in world space from the stored numbers at the document's
-// moved_shape_mix (at 0 the stored numbers themselves), the blink left out.
+// shape mixes (with none the stored numbers themselves), the blink left out.
 function stored_stroke_world_ends_and_offsets(stroke: Stroke, tablet_document: TabletDocument, bone_turns: readonly BoneTurn[]): StrokeWorldEndsAndOffsets {
   const p0_vertex = vertex_by_id(tablet_document, stroke.p0_vertex);
   const p3_vertex = vertex_by_id(tablet_document, stroke.p3_vertex);
-  const moved_shape_mix = moved_shape_mix_of(tablet_document);
-  const p0_in_bone = moved_toward_moved_shape(p0_vertex.position, p0_vertex.moved_shape_offset, moved_shape_mix);
-  const p3_in_bone = moved_toward_moved_shape(p3_vertex.position, p3_vertex.moved_shape_offset, moved_shape_mix);
-  const d0_in_handle_space = moved_toward_moved_shape(stroke.d0, stroke.moved_shape_handle_offsets?.d0, moved_shape_mix);
-  const d3_in_handle_space = moved_toward_moved_shape(stroke.d3, stroke.moved_shape_handle_offsets?.d3, moved_shape_mix);
+  const active_shape_mixes = active_shape_mixes_of(tablet_document);
+  const p0_in_bone = vertex_position_in_shapes(p0_vertex, active_shape_mixes);
+  const p3_in_bone = vertex_position_in_shapes(p3_vertex, active_shape_mixes);
+  const { d0: d0_in_handle_space, d3: d3_in_handle_space } = stroke_handle_offsets_in_shapes(stroke, active_shape_mixes);
   const p0_world_from_bone = world_from_bone_with_turns(tablet_document, p0_vertex.bone_id, bone_turns);
   const p0 = mat4_transform_point(p0_world_from_bone, p0_in_bone);
   if (p3_vertex.bone_id !== p0_vertex.bone_id) {
@@ -1250,18 +1312,24 @@ export function delete_stroke(tablet_document: TabletDocument, stroke_id: Stroke
   garbage_collect_vertices(tablet_document);
 }
 
-// How far the stroke's four control points are from the rest shape in the moved one, cut at t
-// as split_stroke cuts the curve itself, so both halves go on moving as the whole did. Null
-// when the stroke does not move, or is between two bones (its numbers are then in more than
-// one space).
-function split_stroke_moved_shape(
-  stroke: Stroke, tablet_document: TabletDocument, t: number,
-): { knot_offset: V3; first_half: StrokeHandleOffsets; second_half: StrokeHandleOffsets } | null {
-  const p0_offset = vertex_by_id(tablet_document, stroke.p0_vertex).moved_shape_offset;
-  const p3_offset = vertex_by_id(tablet_document, stroke.p3_vertex).moved_shape_offset;
-  const handle_offsets = stroke.moved_shape_handle_offsets;
-  if (p0_offset === undefined && p3_offset === undefined && handle_offsets === undefined) return null;
-  if (stroke_handle_bone_id(stroke, tablet_document) === null) return null;
+type SplitShape = { shape_name: string; knot_offset: V3; first_half: StrokeHandleOffsets; second_half: StrokeHandleOffsets };
+
+// One entry for each named shape that moves the stroke. None for a stroke between two bones (its
+// numbers are in more than one space).
+function split_stroke_shapes(stroke: Stroke, tablet_document: TabletDocument, t: number): SplitShape[] {
+  if (stroke_handle_bone_id(stroke, tablet_document) === null) return [];
+  const p0_offsets = vertex_by_id(tablet_document, stroke.p0_vertex).shape_offsets ?? {};
+  const p3_offsets = vertex_by_id(tablet_document, stroke.p3_vertex).shape_offsets ?? {};
+  const handle_offsets = stroke.shape_handle_offsets ?? {};
+  const shape_names = new Set([...Object.keys(p0_offsets), ...Object.keys(p3_offsets), ...Object.keys(handle_offsets)]);
+  return [...shape_names].map((shape_name) => split_stroke_shape(shape_name, p0_offsets[shape_name], p3_offsets[shape_name], handle_offsets[shape_name], t));
+}
+
+// How far the stroke's four control points are from the rest shape in the named one, cut at t
+// as split_stroke cuts the curve itself, so both halves go on moving as the whole did.
+function split_stroke_shape(
+  shape_name: string, p0_offset: V3 | undefined, p3_offset: V3 | undefined, handle_offsets: StrokeHandleOffsets | undefined, t: number,
+): SplitShape {
   const no_move = v3(0, 0, 0);
   const p0 = p0_offset ?? no_move, p3 = p3_offset ?? no_move;
   const p1 = v3_add(v3_lerp(p0, p3, 1 / 3), handle_offsets?.d0 ?? no_move);
@@ -1270,6 +1338,7 @@ function split_stroke_moved_shape(
   const p012 = v3_lerp(p01, p12, t), p123 = v3_lerp(p12, p23, t);
   const knot = v3_lerp(p012, p123, t);
   return {
+    shape_name,
     knot_offset: knot,
     first_half: { d0: v3_sub(p01, v3_lerp(p0, knot, 1 / 3)), d3: v3_sub(p012, v3_lerp(p0, knot, 2 / 3)) },
     second_half: { d0: v3_sub(p123, v3_lerp(knot, p3, 1 / 3)), d3: v3_sub(p23, v3_lerp(knot, p3, 2 / 3)) },
@@ -1318,7 +1387,7 @@ export function split_stroke(
     tablet_document.vertex_pins = tablet_document.vertex_pins.filter((pin) => pin.vertex !== pinned_vertex);
   }
   const far_vertex = stroke.p3_vertex;
-  const moved_shape_halves = split_stroke_moved_shape(stroke, tablet_document, t);
+  const split_shapes = split_stroke_shapes(stroke, tablet_document, t);
   // The halves' offsets are world-space; each is stored once its ends are set (a pinned
   // knot may be on another bone than the stroke's ends). Exact, not made flat: some strokes
   // are not flat (hair on the head), and making their halves flat moved them by up to 7.8 mm.
@@ -1354,10 +1423,10 @@ export function split_stroke(
   // matching half of the stroke's. A pinned knot's pin is gone by now: it stores them too.
   const second = stroke_by_id(tablet_document, second_stroke);
   const knot = vertex_by_id(tablet_document, knot_vertex);
-  if (moved_shape_halves !== null) {
-    knot.moved_shape_offset = moved_shape_halves.knot_offset;
-    stroke.moved_shape_handle_offsets = moved_shape_halves.first_half;
-    second.moved_shape_handle_offsets = moved_shape_halves.second_half;
+  for (const { shape_name, knot_offset, first_half, second_half } of split_shapes) {
+    knot.shape_offsets = { ...knot.shape_offsets, [shape_name]: knot_offset };
+    stroke.shape_handle_offsets = { ...stroke.shape_handle_offsets, [shape_name]: first_half };
+    second.shape_handle_offsets = { ...second.shape_handle_offsets, [shape_name]: second_half };
   }
   store_vertex_junction_value(knot, "width", width_halves.left[3]);
   store_vertex_junction_value(knot, "fade", fade_halves.left[3]);
@@ -2387,15 +2456,15 @@ function add_vertex_copy(tablet_document: TabletDocument, source_vertex_id: Vert
   const copy = vertex_by_id(tablet_document, copy_id);
   store_vertex_junction_value(copy, "width", vertex_junction_value(tablet_document, source_vertex_id, "width"));
   store_vertex_junction_value(copy, "fade", vertex_junction_value(tablet_document, source_vertex_id, "fade"));
-  if (source.moved_shape_offset !== undefined) copy.moved_shape_offset = { ...source.moved_shape_offset };
+  if (source.shape_offsets !== undefined) copy.shape_offsets = structuredClone(source.shape_offsets);
   return copy_id;
 }
 
 // What a copied stroke takes from its source besides its shape and its ends (copy_layer_strokes,
 // duplicate_strokes): the middle width and fade offsets, the inhibited, hidden, one-sided and
-// one-handle flags, the facing within limit, the line color and the moved shape's handles.
+// one-handle flags, the facing within limit, the line color and the named shapes' handles.
 function copy_stroke_look(source: Stroke, copy: Stroke): void {
-  if (source.moved_shape_handle_offsets !== undefined) copy.moved_shape_handle_offsets = structuredClone(source.moved_shape_handle_offsets);
+  if (source.shape_handle_offsets !== undefined) copy.shape_handle_offsets = structuredClone(source.shape_handle_offsets);
   if (source.width_middle_offsets !== undefined) copy.width_middle_offsets = [...source.width_middle_offsets];
   if (source.is_inhibited === true) copy.is_inhibited = true;
   if (source.is_hidden === true) copy.is_hidden = true;

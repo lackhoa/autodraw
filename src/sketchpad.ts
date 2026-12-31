@@ -18,7 +18,7 @@ import { HotkeyAction, hotkey_action_of_key_press, is_nudge_action, keyboard_is_
 import { open_command_palette, toolbar_button_commands } from "./command_palette";
 import { OrbitCamera, camera_basis, camera_eye, camera_orbit, camera_pen_ray, camera_screen_projector, camera_snap_to_axis_view, camera_view_projection, camera_world_to_screen, camera_with_pixel_limit, camera_world_units_per_pixel, camera_world_units_per_pixel_at_position, default_camera, starting_camera_snap_state } from "./camera";
 import { copy_text_to_clipboard } from "./clipboard";
-import { ALL_LAYERS, BoneTurn, EYEBALL_BONE_ID, MIRRORED_EYEBALL_BONE_ID, pose_key, nearest_point_on_stroke_world, Layer, bone_by_id, Patch, extrude_loop, set_vertex_world_position, SKULL_BONE_ID, set_blink_weight, set_moved_shape_mix, document_has_moved_shape, set_bone_turns, StrokeId, StrokeWidths, TabletDocument, VertexId, VertexPin, add_patch, add_straight_stroke, add_vertex,bezier_point, copy_layer_strokes, delete_stroke, first_layer_with_strokes, pin_vertex_to_stroke, vertex_can_pin_to_stroke, vertex_ends_midline_stroke, detach_stroke_end_from_shared_vertex, stroke_end_can_detach_from_shared_vertex, empty_document, enforce_midline, garbage_collect_vertices, move_vertex, move_vertex_continuing_lines, StartLine, start_lines_at_vertex, patch_layer, pin_by_vertex, reflect_new_stroke_onto_stored_side, smooth_knot_between_strokes, smooth_knots_at_vertex, smooth_strokes, split_stroke, straighten_strokes, Stroke, transfer_stroke_style, stroke_by_id, stroke_control_points, stroke_is_inhibited, set_stroke_inhibited, set_stroke_control_value, store_stroke_profile, stroke_fade_profile_or_null, stroke_width_profile, stroke_width_at, stroke_handle_bone_id, bone_is_eyeball, patch_is_on_eyeball, sphere_is_on_eyeball, Sphere, strongest_stroke_width_index_at, StrokeProfileKind, make_stroke_untouched, set_vertex_junction_value, vertex_junction_value, stroke_control_value_is_editable, stroke_end_vertex, stroke_is_touched, stroke_fade_profile, stroke_width_control_value_influence_at, set_strokes_have_one_handle, duplicate_strokes, set_strokes_always_drawn, set_stroke_drawn_whole_facing_within_turns, stroke_view_angle_turns, stroke_drawn_control_points_of_side, stroke_drawn_single_handle_point_of_side, stroke_has_mirrored_picture, patch_has_mirrored_picture, mirrored_across_midline, unsmooth_strokes, unpin_vertices, vertex_by_id, vertex_is_pinned, surface_pin_by_vertex, drop_surface_pins_of_missing_patches, vertex_is_on_layers, vertex_is_on_midline, vertex_position, vertex_world_position, world_from_bone } from "./document";
+import { ALL_LAYERS, BoneTurn, EYEBALL_BONE_ID, MIRRORED_EYEBALL_BONE_ID, pose_key, nearest_point_on_stroke_world, Layer, bone_by_id, Patch, extrude_loop, set_vertex_world_position, SKULL_BONE_ID, set_blink_weight, ShapeMixes, document_is_drawn_in_shapes, named_shape_moves_something, set_shape_mixes, shape_mixes_key, shape_mixes_with_rest,set_bone_turns, StrokeId, StrokeWidths, TabletDocument, VertexId, VertexPin, add_patch, add_straight_stroke, add_vertex,bezier_point, copy_layer_strokes, delete_stroke, first_layer_with_strokes, pin_vertex_to_stroke, vertex_can_pin_to_stroke, vertex_ends_midline_stroke, detach_stroke_end_from_shared_vertex, stroke_end_can_detach_from_shared_vertex, empty_document, enforce_midline, garbage_collect_vertices, move_vertex, move_vertex_continuing_lines, StartLine, start_lines_at_vertex, patch_layer, pin_by_vertex, reflect_new_stroke_onto_stored_side, smooth_knot_between_strokes, smooth_knots_at_vertex, smooth_strokes, split_stroke, straighten_strokes, Stroke, transfer_stroke_style, stroke_by_id, stroke_control_points, stroke_is_inhibited, set_stroke_inhibited, set_stroke_control_value, store_stroke_profile, stroke_fade_profile_or_null, stroke_width_profile, stroke_width_at, stroke_handle_bone_id, bone_is_eyeball, patch_is_on_eyeball, sphere_is_on_eyeball, Sphere, strongest_stroke_width_index_at, StrokeProfileKind, make_stroke_untouched, set_vertex_junction_value, vertex_junction_value, stroke_control_value_is_editable, stroke_end_vertex, stroke_is_touched, stroke_fade_profile, stroke_width_control_value_influence_at, set_strokes_have_one_handle, duplicate_strokes, set_strokes_always_drawn, set_stroke_drawn_whole_facing_within_turns, stroke_view_angle_turns, stroke_drawn_control_points_of_side, stroke_drawn_single_handle_point_of_side, stroke_has_mirrored_picture, patch_has_mirrored_picture, mirrored_across_midline, unsmooth_strokes, unpin_vertices, vertex_by_id, vertex_is_pinned, surface_pin_by_vertex, drop_surface_pins_of_missing_patches, vertex_is_on_layers, vertex_is_on_midline, vertex_position, vertex_world_position, world_from_bone } from "./document";
 import { CONTROL_POINT_PICK_RADIUS_PIXELS, EditState, HandleMode, STROKE_PICK_RADIUS_PIXELS, TAP_MAX_MOVEMENT_PIXELS, begin_edit_state, camera_of_side, move_handle_position, pen_is_on_move_handle, camera_plane_drag, distance_along_loop_normal, edit_nudge_handle, edit_pen_down, edit_pen_move, edit_pen_up, vertex_can_merge_into, merge_vertex_into, nearest_point_on_segment, nearest_t_on_stroke_screen, mirrored_vertex_positions, pick_stroke, pick_stroke_point, pick_vertex, screen_of_side } from "./edit_mode";
 import { begin_history_step, cancel_history_step, clear_history, create_history_state, end_history_step, jump_history, redo, undo } from "./history";
 import { add_auto_patches, auto_patch_sides, merge_closing_line } from "./auto_patch";
@@ -68,7 +68,7 @@ import { FrameJudge, add_drawn_frames, create_frame_judge, frames_played_by_loop
 import { add_frame_to_speed_readout, create_speed_readout, show_judged_frame_count } from "./speed_readout";
 import { AnimationVideoResult, animation_video_length, request_animation_video, show_animation_video } from "./video_player";
 import { FetchedDocument, apply_fetched_document, create_persistence_state, fetch_current_document, fetch_document_if_changed_elsewhere, flush_autosave, fork_document_to_conflict_copy, has_unsaved_edits, list_documents_from_server, load_current_document_on_startup, remember_camera, rename_document, schedule_autosave, switch_document } from "./persistence";
-import { AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, DocumentAnimation, LoopBall, POSE_ROWS, POSE_VALUES_AT_REST, PoseRow, PoseValueName, animation_has_poses, animation_with_poses, animations_that_are_on, animations_need_posed_copy, ball_of_animations, held_pose_values_at_frame, loop_frame_at_time, pose_box_index_at_frame, pose_boxes_of_row, animation_seconds_playing, animations_set_moved_shape_mix, animation_playback_play, animation_playback_stop, create_animation_playback, pose_values_of_animations, record_of_pose_rows, shown_pose_values_at_frame } from "./animation";
+import { AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, DocumentAnimation, LoopBall, POSE_ROWS, POSE_VALUES_AT_REST, PoseRow, PoseValueName, animation_has_poses, animation_with_poses, animations_that_are_on, animations_need_posed_copy, ball_of_animations, held_pose_values_at_frame, loop_frame_at_time, pose_box_index_at_frame, pose_boxes_of_row, animation_seconds_playing, HAIR_FLUTTER_SHAPE_NAME, animations_set_shape_mix,animation_playback_play, animation_playback_stop, create_animation_playback, pose_values_of_animations, record_of_pose_rows, shown_pose_values_at_frame } from "./animation";
 import { PART_WEIGHTS_WHEN_NOT_SET, PartWeights, frames_before_pose, placed_differences, placed_differences_of_row, pose_index_of_difference_at_frame } from "./animation_moves";
 import { all_rows_can_lose_frame, animation_with_in_between, animation_with_length_of_all_rows, animation_with_pose_end_moved, animation_with_pose_move, animation_with_pose_started, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, animations_with_one_chosen, animations_with_one_replaced, loop_part_after_edit, new_animation, pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, poses_of_row, unused_animation_name } from "./animation_edit";
 import { LoopPartFrames, NeighborPose, POSE_ROW_SETTINGS, PoseRowState, create_pose_panel } from "./pose_panel";
@@ -556,10 +556,11 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   // reset_pose_before_edit).
   let blink_weight = 0;
   const blink_slider = document.getElementById("blink_slider") as HTMLInputElement | null;
-  // The mix between the rest shape and the moved shape (plan-hair-locks-made-by-claude Q4):
-  // a pose number held as the blink is (set_moved_shape_mix), 0 = rest, set by the page's
-  // optional `#moved_shape_slider`. Starting an edit sets it back to 0 (reset_pose_before_edit).
-  let moved_shape_mix = 0;
+  // The mixes of the document's named shapes: pose numbers held as the blink is, 0 = rest, without
+  // the shapes' rest_mix (apply_shape_mixes adds it). The page's optional `#moved_shape_slider` sets
+  // the one of the hair flutter. Starting an edit sets them back to 0 (reset_pose_before_edit).
+  let shape_mixes: ShapeMixes = {};
+  let pose_is_being_reset_for_edit = false;
   const moved_shape_slider = document.getElementById("moved_shape_slider") as HTMLInputElement | null;
   // The page's optional `#eye_button` shows and hides the three sliders; shown only while
   // the document has the bone. The sliders start hidden, and hiding them keeps the pose.
@@ -581,7 +582,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   let shown_pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST };
   // The posed copy on screen, and the pose and shape it was made with: for another one it is made
   // again. The camera, the eyes and the ball need no new one. Null: the stored drawing changed.
-  type LastPosedCopy = { copy: TabletDocument; body_pose: BodyPose; blink_weight: number; moved_shape_mix: number };
+  type LastPosedCopy = { copy: TabletDocument; body_pose: BodyPose; blink_weight: number; shape_mixes_text: string };
   let last_posed_copy: LastPosedCopy | null = null;
   // The posed bones (posed_arm_bones.ts) of the last arm pose; null as above, or their mesh at rest is another one.
   let last_posed_arm_bones: { bones: ReferenceMesh; arm_pose: RightArmPose } | null = null;
@@ -618,15 +619,17 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       posed_copy_ball_text = ball_text;
       forget_posed_copy();
     }
+    const drawn_shape_mixes = shape_mixes_with_rest(tablet_document, shape_mixes);
+    const shape_mixes_text = shape_mixes_key(drawn_shape_mixes);
     const last_is_the_same = last_posed_copy !== null && body_poses_equal(last_posed_copy.body_pose, body_pose)
-      && last_posed_copy.blink_weight === blink_weight && last_posed_copy.moved_shape_mix === moved_shape_mix;
+      && last_posed_copy.blink_weight === blink_weight && last_posed_copy.shape_mixes_text === shape_mixes_text;
     if (last_posed_copy === null || !last_is_the_same) {
       if (both_halves_at_rest === null) {
         both_halves_at_rest = document_with_both_halves_stored(tablet_document, ball);
         prepare_both_halves_at_rest(both_halves_at_rest);
       }
-      const copy = turned_copy_of(rest_in_shape(both_halves_at_rest, blink_weight, moved_shape_mix), body_pose);
-      last_posed_copy = { copy, body_pose, blink_weight, moved_shape_mix };
+      const copy = turned_copy_of(rest_in_shape(both_halves_at_rest, blink_weight, drawn_shape_mixes), body_pose);
+      last_posed_copy = { copy, body_pose, blink_weight, shape_mixes_text };
     }
     set_shown_pose_values_on_posed_copy(last_posed_copy.copy, body_pose);
     return last_posed_copy.copy;
@@ -1394,10 +1397,15 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     refresh_eye_sliders();
     // Also first: a document that lost its loop puts the head at rest the same way.
     refresh_animation_playback();
+    // The view, an edit, or a loop that began or stopped decides whether the shapes' rest_mix counts.
+    apply_shape_mixes();
     refresh_mirror_button();
     add_frame_timing("request.eye_loop_mirror", request_started_ms);
     timed("request.midline", () => enforce_midline(tablet_document));
-    timed("request.pins", () => update_pinned_vertex_positions(tablet_document));
+    timed("request.pins", () => {
+      place_stored_pins_under_rest_mixes();
+      update_pinned_vertex_positions(tablet_document);
+    });
     // Anything may have changed the document since the last full request: each patch's
     // inputs are compared again, once, by the next frame or pick that needs its grid, and
     // only the patches that changed are built again.
@@ -6150,22 +6158,53 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       request_render();
     });
   }
-  // The moved shape's slider is shown while the document has a moved shape, together with the
-  // eye sliders when there is an eye button to show them. A document without a moved shape
-  // puts the mix back to 0.
+  // The slider of the hair flutter is shown while the document has that shape, together with the
+  // eye sliders when there is an eye button to show them. A document without the shape
+  // puts its mix back to 0.
   function refresh_moved_shape_slider(document_has_eyeball_bone: boolean): void {
-    const has_moved_shape = document_has_moved_shape(tablet_document);
-    if (!has_moved_shape) set_moved_shape_back_to_rest();
+    const has_hair_flutter = named_shape_moves_something(tablet_document, HAIR_FLUTTER_SHAPE_NAME);
+    if (!has_hair_flutter) set_hair_flutter_mix(0);
     if (moved_shape_slider === null) return;
     const waits_for_eye_button = eye_button !== null && document_has_eyeball_bone && !eye_sliders_shown;
     const shown_element: HTMLElement = moved_shape_slider.closest("label") ?? moved_shape_slider;
-    shown_element.hidden = !has_moved_shape || waits_for_eye_button || pose_panel_is_open;
+    shown_element.hidden = !has_hair_flutter || waits_for_eye_button || pose_panel_is_open;
   }
-  function set_moved_shape_back_to_rest(): void {
-    if (moved_shape_mix === 0) return;
-    moved_shape_mix = 0;
-    if (moved_shape_slider !== null) moved_shape_slider.value = "0";
-    set_moved_shape_mix(tablet_document, moved_shape_mix);
+  function set_hair_flutter_mix(mix: number): void {
+    if ((shape_mixes[HAIR_FLUTTER_SHAPE_NAME] ?? 0) === mix) return;
+    set_all_shape_mixes({ ...shape_mixes, [HAIR_FLUTTER_SHAPE_NAME]: mix });
+  }
+  function set_all_shape_mixes(new_shape_mixes: ShapeMixes): void {
+    shape_mixes = new_shape_mixes;
+    if (moved_shape_slider !== null) moved_shape_slider.value = String(shape_mixes[HAIR_FLUTTER_SHAPE_NAME] ?? 0);
+    apply_shape_mixes();
+  }
+  // The rest_mix of the shapes counts in the picture view and in every pose. For an edit, and in the
+  // edit view with no pose, the lines stand as they are stored. The eye turns alone are no pose here:
+  // they change no line, and an edit leaves them as they are.
+  function rest_mixes_are_shown(): boolean {
+    const an_edit_reads_the_stored_lines = pose_is_being_reset_for_edit || history.pending !== null || armed_tool !== null;
+    if (an_edit_reads_the_stored_lines) return false;
+    if (is_picture_view) return true;
+    if (document_had_animation && animation_playback.animation_play_is_on) return true;
+    return blink_weight !== 0 || shape_mixes_key(shape_mixes) !== "";
+  }
+  // Puts the shapes' mixes on the stored document, which a posed copy leaves at rest.
+  function apply_shape_mixes(): void {
+    let drawn_shape_mixes = shape_mixes;
+    if (rest_mixes_are_shown()) drawn_shape_mixes = shape_mixes_with_rest(tablet_document, shape_mixes);
+    if (shown_body_pose !== null) drawn_shape_mixes = {};
+    set_shape_mixes(tablet_document, drawn_shape_mixes);
+  }
+  // While only the shapes' rest_mix moves lines, the pin pass writes nothing. The pinned points that
+  // are stored must follow an edit of their lines all the same: this runs the pass at mix 0.
+  function place_stored_pins_under_rest_mixes(): void {
+    const only_rest_mixes_are_drawn = blink_weight === 0 && shape_mixes_key(shape_mixes) === "" && document_is_drawn_in_shapes(tablet_document);
+    if (!only_rest_mixes_are_drawn) return;
+    set_shape_mixes(tablet_document, {});
+    begin_patch_geometry_check_pass(patch_geometry_cache, tablet_document);
+    update_pinned_vertex_positions(tablet_document);
+    apply_shape_mixes();
+    begin_patch_geometry_check_pass(patch_geometry_cache, tablet_document);
   }
   // The blink back to 0 = open, slider included; does nothing when it is open already.
   function set_blink_back_to_open(): void {
@@ -6175,18 +6214,20 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     set_blink_weight(tablet_document, blink_weight);
   }
   // Q5: an edit that reads a position on screen and writes it into the document starts by
-  // opening the eye, so the lid it reads is the lid in the document, and by putting the moved
-  // shape back to rest, for the same reason. Called at the start of
+  // opening the eye, so the lid it reads is the lid in the document, and by putting the named
+  // shapes back to 0, for the same reason. Called at the start of
   // each such edit, before the position is read. While the loop plays it also stops the
   // loop and turns the eyes back to rest (pause_animation_for_edit).
   function reset_pose_before_edit(): void {
     pause_animation_for_edit();
-    if (blink_weight === 0 && moved_shape_mix === 0) return;
+    if (blink_weight === 0 && !document_is_drawn_in_shapes(tablet_document)) return;
     set_blink_back_to_open();
-    set_moved_shape_back_to_rest();
+    pose_is_being_reset_for_edit = true;
+    set_all_shape_mixes({});
     // Its passes run now, not in the next frame: the pinned vertices and the patch grids are
     // back at their stored places before the edit reads them.
     request_render();
+    pose_is_being_reset_for_edit = false;
   }
   // The pose values at once, their sliders moved along, applied to the document. The
   // caller requests the render.
@@ -6199,24 +6240,21 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     blink_weight = pose_values.blink_weight;
     eye_yaw_turns = pose_values.eye_yaw_turns;
     eye_pitch_turns = pose_values.eye_pitch_turns;
-    moved_shape_mix = pose_values.moved_shape_mix;
     if (blink_slider !== null) blink_slider.value = String(blink_weight);
     if (eye_yaw_slider !== null) eye_yaw_slider.value = String(eye_yaw_turns);
     if (eye_pitch_slider !== null) eye_pitch_slider.value = String(eye_pitch_turns);
-    if (moved_shape_slider !== null) moved_shape_slider.value = String(moved_shape_mix);
+    set_all_shape_mixes(pose_values.shape_mixes);
     if (body_pose !== null) {
       set_blink_weight(tablet_document, 0);
-      set_moved_shape_mix(tablet_document, 0);
       set_bone_turns(tablet_document, [{ bone_id: EYEBALL_BONE_ID, yaw_turns: 0, pitch_turns: 0 }]);
       return;
     }
     set_blink_weight(tablet_document, blink_weight);
-    set_moved_shape_mix(tablet_document, moved_shape_mix);
     apply_eye_turns();
   }
   // All pose values back to 0; returns whether any of them changed.
   function set_pose_to_rest(): boolean {
-    if (blink_weight === 0 && eye_yaw_turns === 0 && eye_pitch_turns === 0 && moved_shape_mix === 0 && shown_body_pose === null) return false;
+    if (blink_weight === 0 && eye_yaw_turns === 0 && eye_pitch_turns === 0 && shape_mixes_key(shape_mixes) === "" && shown_body_pose === null) return false;
     set_pose_values(POSE_VALUES_AT_REST, null);
     return true;
   }
@@ -6253,7 +6291,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     const playing_part = pose_panel_is_open ? loop_part : null;
     judge_playing_loops(animations, seconds_playing, playing_part);
     const pose_values = pose_values_of_animations(animations, document_part_weights(), seconds_playing, playing_part);
-    if (!animations_set_moved_shape_mix(animations)) pose_values.moved_shape_mix = moved_shape_mix;
+    // A shape that no loop sets stays where it is.
+    pose_values.shape_mixes = { ...shape_mixes, ...pose_values.shape_mixes };
     // At rest inside such a loop the figure is drawn from a posed copy too, so nothing jumps.
     let body_pose: BodyPose | null = null;
     if (animations_need_posed_copy(animations) || pose_panel_is_open) body_pose = body_pose_of_values(pose_values);
@@ -6265,7 +6304,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     const pose_is_shown = pose_values.blink_weight === blink_weight
       && pose_values.eye_yaw_turns === eye_yaw_turns
       && pose_values.eye_pitch_turns === eye_pitch_turns
-      && pose_values.moved_shape_mix === moved_shape_mix
+      && shape_mixes_key(pose_values.shape_mixes) === shape_mixes_key(shape_mixes)
       && body_poses_equal(body_pose, shown_body_pose)
       && ball_poses_equal(ball_pose, shown_ball_pose);
     if (pose_is_shown) {
@@ -6787,10 +6826,10 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   }
   // A grabbed pose slider stops a playing loop like an edit. A slider moved without the pointer
   // (keys) stops it in its input handler, and keeps the value it was moved to.
-  // The moved shape's slider does so only when a loop sets the mix.
+  // The hair flutter's slider does so only when a loop sets its mix.
   function stop_playing_loop_for_pose_slider(slider: HTMLInputElement): void {
     if (!animation_playback.animation_play_is_on) return;
-    if (slider === moved_shape_slider && !animations_set_moved_shape_mix(animations_that_are_on(tablet_document.animations))) return;
+    if (slider === moved_shape_slider && !animations_set_shape_mix(animations_that_are_on(tablet_document.animations), HAIR_FLUTTER_SHAPE_NAME)) return;
     pause_animation_for_edit();
   }
   function stop_playing_loop_and_keep_slider_value(slider: HTMLInputElement): void {
@@ -6815,8 +6854,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     moved_shape_slider.value = "0";
     moved_shape_slider.addEventListener("input", () => {
       stop_playing_loop_and_keep_slider_value(moved_shape_slider);
-      moved_shape_mix = Number(moved_shape_slider.value);
-      set_moved_shape_mix(tablet_document, moved_shape_mix);
+      set_hair_flutter_mix(Number(moved_shape_slider.value));
       request_render();
     });
   }
@@ -7422,7 +7460,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         blink_weight: view_pose.blink_weight ?? blink_weight,
         eye_yaw_turns: view_pose.eye_yaw_turns ?? eye_yaw_turns,
         eye_pitch_turns: view_pose.eye_pitch_turns ?? eye_pitch_turns,
-        moved_shape_mix: 0, // neither carries the mix: the moved shape is at rest
+        shape_mixes: {}, // neither carries the mixes: the named shapes are at rest
       }, null);
       // Shown, so the pose the link set is in sight and can be moved on from. A saved view
       // shows them only when its pose is off rest: a page without a loop saves the eye values

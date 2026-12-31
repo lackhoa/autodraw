@@ -251,7 +251,7 @@ export function merge_adjacent_strokes(
   // The fit is world-space; stored in the merged stroke's handle space, now that its ends are set.
   set_stroke_world_handle_offsets(stroke_a, tablet_document, { d0: fit.d0, d3: fit.d3 });
   // They were for the handles of the line before the merge.
-  delete stroke_a.moved_shape_handle_offsets;
+  delete stroke_a.shape_handle_offsets;
   // A's own middles described A alone: the merged stroke has the fitted ones, or none.
   delete stroke_a.width_middle_offsets;
   delete stroke_a.fade_middle_offsets;

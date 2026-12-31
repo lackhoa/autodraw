@@ -1,8 +1,9 @@
-// Stored loops over the page's pose values (the eye turns, the blink and the moved shape's mix), kept in the
+// Stored loops over the page's pose values (the eye turns, the blink and the mixes of the named shapes), kept in the
 // document's `animations` list and saved, loaded and undone with it. A loop is key frames:
 // a value holds from its key until the next key of its track, then jumps, as the native
 // head's loops do (game/driver/driver_animate.kc, game/game_anime.cpp shot_go). A pose move
 // (animation_moves.ts) puts a movement in place of the jump.
+import type { ShapeMixes } from "./document";
 import { PartWeights, PoseDifference, PoseMove, moving_track_value_at_frame } from "./animation_moves";
 
 // One key frame: from `frame` on, the track's pose value is `value`, until the next key.
@@ -10,9 +11,29 @@ export type AnimationKey = { frame: number; value: number };
 
 // The key frames of one pose value, sorted by frame.
 export type AnimationTrack = {
-  pose_value: keyof AnimationPoseValues;
+  pose_value: PoseValueName | ShapeMixValueName;
   keys: AnimationKey[];
 };
+
+// The mix of one named shape (document.ts NamedShape), as the pose value of a track.
+const SHAPE_MIX_VALUE_PREFIX = "shape_mix:";
+export type ShapeMixValueName = `${typeof SHAPE_MIX_VALUE_PREFIX}${string}`;
+export type ShapeMixTrack = AnimationTrack & { pose_value: ShapeMixValueName };
+
+// The shape that the page's one shape slider (`#moved_shape_slider`) mixes in.
+export const HAIR_FLUTTER_SHAPE_NAME = "hair flutter";
+
+export function shape_mix_value_name(shape_name: string): ShapeMixValueName {
+  return `${SHAPE_MIX_VALUE_PREFIX}${shape_name}`;
+}
+
+export function is_shape_mix_track(track: AnimationTrack): track is ShapeMixTrack {
+  return track.pose_value.startsWith(SHAPE_MIX_VALUE_PREFIX);
+}
+
+export function shape_name_of_track(track: ShapeMixTrack): string {
+  return track.pose_value.slice(SHAPE_MIX_VALUE_PREFIX.length);
+}
 
 // One loop. A document's loops that are on all play at the same time, each at its own length and speed.
 // `frame_count` is its length in frames: the last key holds until the loop ends,
@@ -43,14 +64,15 @@ export function animations_that_are_on(animations: readonly DocumentAnimation[])
   return animations.filter((animation) => animation.is_off !== true);
 }
 
-// Whether the loop sets more than the moved shape's mix: then the pose panel lists it. The moved
-// shape alone has no poses, it is at rest while a pose is held.
+// Whether the loop sets more than the mixes of named shapes: then the pose panel lists it. The
+// shapes alone have no poses, they are at rest while a pose is held.
 export function animation_has_poses(animation: DocumentAnimation): boolean {
-  return animation.tracks.some((track) => track.pose_value !== "moved_shape_mix");
+  return animation.tracks.some(is_pose_track);
 }
 
 export type AnimationPoseValues = {
-  blink_weight: number; eye_yaw_turns: number; eye_pitch_turns: number; moved_shape_mix: number;
+  blink_weight: number; eye_yaw_turns: number; eye_pitch_turns: number;
+  shape_mixes: ShapeMixes; // without the rest_mix of the shapes (document.ts shape_mixes_with_rest)
   head_yaw_turns: number; head_nod_turns: number; head_roll_turns: number;
   // Of her right arm (posed_copy.ts RightArmPose).
   arm_elbow_turns: number; arm_forearm_twist_turns: number; arm_wrist_turns: number;
@@ -59,13 +81,13 @@ export type AnimationPoseValues = {
 };
 
 export const POSE_VALUES_AT_REST: Readonly<AnimationPoseValues> = {
-  blink_weight: 0, eye_yaw_turns: 0, eye_pitch_turns: 0, moved_shape_mix: 0, head_yaw_turns: 0, head_nod_turns: 0, head_roll_turns: 0,
+  blink_weight: 0, eye_yaw_turns: 0, eye_pitch_turns: 0, shape_mixes: {}, head_yaw_turns: 0, head_nod_turns: 0, head_roll_turns: 0,
   arm_elbow_turns: 0, arm_forearm_twist_turns: 0, arm_wrist_turns: 0,
   ball_is_held: 0, ball_height_above_floor: 0,
 };
 
-// The values that are part of a pose. The moved shape is not: it has no row in the pose panel.
-export type PoseValueName = Exclude<keyof AnimationPoseValues, "moved_shape_mix">;
+// The values that are part of a pose. The named shapes are not: they have no row in the pose panel.
+export type PoseValueName = Exclude<keyof AnimationPoseValues, "shape_mixes">;
 
 // The rows of the timeline. Each has its own poses, all of them the length of the animation.
 export const POSE_ROWS = ["head", "eyes", "blink", "arm"] as const;
@@ -86,8 +108,8 @@ export function record_of_pose_rows<Value>(value_of_row: (row: PoseRow) => Value
 
 export type PoseTrack = AnimationTrack & { pose_value: PoseValueName };
 
-function is_pose_track(track: AnimationTrack): track is PoseTrack {
-  return track.pose_value !== "moved_shape_mix";
+export function is_pose_track(track: AnimationTrack): track is PoseTrack {
+  return !is_shape_mix_track(track);
 }
 
 export function tracks_of_row(animation: DocumentAnimation, row: PoseRow): PoseTrack[] {
@@ -109,25 +131,29 @@ export function track_value_at_frame(track: AnimationTrack, frame: number): numb
 // of a 29-frame loop is frame 0). The loop that `loop_part` names plays only that part. A pose
 // value with no track is 0; of two loops with a track for the same pose value the later one counts.
 export function pose_values_of_animations(animations: readonly DocumentAnimation[], part_weights: PartWeights, seconds_playing: number, loop_part: AnimationLoopPart | null): AnimationPoseValues {
-  const pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST };
+  const shape_mixes: Record<string, number> = {};
+  const pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST, shape_mixes };
   for (const animation of animations) {
     const has_loop_part = loop_part !== null && loop_part.animation_name === animation.name;
     const frame_in_loop = loop_frame_at_time(animation, seconds_playing, has_loop_part ? loop_part : null);
     for (const track of animation.tracks) {
-      pose_values[track.pose_value] = moving_track_value_at_frame(animation, track, part_weights, frame_in_loop);
+      const value = moving_track_value_at_frame(animation, track, part_weights, frame_in_loop);
+      if (is_shape_mix_track(track)) shape_mixes[shape_name_of_track(track)] = value;
+      else if (is_pose_track(track)) pose_values[track.pose_value] = value;
     }
   }
   return pose_values;
 }
 
-// Whether a loop sets the moved shape's mix. In a document where none does, the mix stays
-// where its slider put it while the loops play.
-export function animations_set_moved_shape_mix(animations: readonly DocumentAnimation[]): boolean {
-  return animations.some((animation) => animation.tracks.some((track) => track.pose_value === "moved_shape_mix"));
+// Whether a loop sets the mix of this named shape. Where none does, the mix stays where its
+// slider put it while the loops play.
+export function animations_set_shape_mix(animations: readonly DocumentAnimation[], shape_name: string): boolean {
+  const pose_value = shape_mix_value_name(shape_name);
+  return animations.some((animation) => animation.tracks.some((track) => track.pose_value === pose_value));
 }
 
-const HEAD_POSE_VALUES: readonly (keyof AnimationPoseValues)[] = ["head_yaw_turns", "head_nod_turns", "head_roll_turns"];
-const ARM_POSE_VALUES: readonly (keyof AnimationPoseValues)[] = ["arm_elbow_turns", "arm_forearm_twist_turns", "arm_wrist_turns"];
+const HEAD_POSE_VALUES: readonly AnimationTrack["pose_value"][] = ["head_yaw_turns", "head_nod_turns", "head_roll_turns"];
+const ARM_POSE_VALUES: readonly AnimationTrack["pose_value"][] = ["arm_elbow_turns", "arm_forearm_twist_turns", "arm_wrist_turns"];
 
 export function animations_turn_head(animations: readonly DocumentAnimation[]): boolean {
   return animations.some((animation) => animation.tracks.some((track) => HEAD_POSE_VALUES.includes(track.pose_value)));
@@ -188,22 +214,22 @@ export function pose_boxes_of_row(animation: DocumentAnimation, row: PoseRow): A
   });
 }
 
-// The pose values that hold at one frame of one loop alone, without the moves, the moved shape at rest.
+// The pose values that hold at one frame of one loop alone, without the moves, the named shapes at rest.
 export function held_pose_values_at_frame(animation: DocumentAnimation, frame: number): AnimationPoseValues {
   const pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST };
   for (const track of animation.tracks) {
-    if (track.pose_value === "moved_shape_mix") continue;
+    if (!is_pose_track(track)) continue;
     pose_values[track.pose_value] = track_value_at_frame(track, frame);
   }
   return pose_values;
 }
 
 // The pose values that one loop alone shows at one of its frames, with the moves and the
-// differences, the moved shape at rest.
+// differences, the named shapes at rest.
 export function shown_pose_values_at_frame(animation: DocumentAnimation, part_weights: PartWeights, frame: number): AnimationPoseValues {
   const pose_values: AnimationPoseValues = { ...POSE_VALUES_AT_REST };
   for (const track of animation.tracks) {
-    if (track.pose_value === "moved_shape_mix") continue;
+    if (!is_pose_track(track)) continue;
     pose_values[track.pose_value] = moving_track_value_at_frame(animation, track, part_weights, frame);
   }
   return pose_values;

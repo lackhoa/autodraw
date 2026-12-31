@@ -3,6 +3,7 @@
 // document); localStorage is only a crash buffer bridging reloads while the
 // server is unreachable. Debounced autosave, no save button.
 
+import { HAIR_FLUTTER_SHAPE_NAME, shape_mix_value_name } from "./animation";
 import { animation_with_rows } from "./animation_older_files";
 import { OrbitCamera } from "./camera";
 import { ALWAYS_DRAWN_FACING_WITHIN_TURNS, SKULL_BONE_ID, Stroke, StrokeWidths, TabletDocument, Vertex, add_patch, fallback_perpendicular, skull_bone, stroke_handles_from_control_points } from "./document";
@@ -162,6 +163,7 @@ export function clear_document_in_place(tablet_document: TabletDocument): void {
   delete tablet_document.landmark_fits;
   delete tablet_document.pose_rig;
   delete tablet_document.part_weights;
+  delete tablet_document.named_shapes;
 }
 
 // v1 stroke: d0 a free V3 defining the plane, d3 in the (u2 = p3 - p1, v)
@@ -378,6 +380,34 @@ function document_lightness_to_fade(tablet_document: TabletDocument): void {
 
 // Parse + apply a stored snapshot into the live document/camera (in place —
 // sketchpad.ts holds references to both). Returns false on a bad payload.
+type VertexInOlderFile = Vertex & { moved_shape_offset?: V3 };
+type StrokeInOlderFile = Stroke & { moved_shape_handle_offsets?: { d0: V3; d3: V3 } };
+type TrackInOlderFile = { pose_value: string };
+
+// Files saved before the named shapes hold one second shape without a name, and a track of its
+// mix: they become the shape `hair flutter`. A newer file has none of these fields and stays as it is.
+function name_shape_of_older_file(tablet_document: TabletDocument, stored_animations: readonly { tracks: TrackInOlderFile[] }[]): void {
+  let has_unnamed_shape = false;
+  for (const vertex of tablet_document.vertices as VertexInOlderFile[]) {
+    if (vertex.moved_shape_offset === undefined) continue;
+    vertex.shape_offsets = { [HAIR_FLUTTER_SHAPE_NAME]: vertex.moved_shape_offset };
+    delete vertex.moved_shape_offset;
+    has_unnamed_shape = true;
+  }
+  for (const stroke of tablet_document.strokes as StrokeInOlderFile[]) {
+    if (stroke.moved_shape_handle_offsets === undefined) continue;
+    stroke.shape_handle_offsets = { [HAIR_FLUTTER_SHAPE_NAME]: stroke.moved_shape_handle_offsets };
+    delete stroke.moved_shape_handle_offsets;
+    has_unnamed_shape = true;
+  }
+  for (const track of stored_animations.flatMap((animation) => animation.tracks)) {
+    if (track.pose_value !== "moved_shape_mix") continue;
+    track.pose_value = shape_mix_value_name(HAIR_FLUTTER_SHAPE_NAME);
+    has_unnamed_shape = true;
+  }
+  if (has_unnamed_shape) tablet_document.named_shapes = [{ name: HAIR_FLUTTER_SHAPE_NAME }];
+}
+
 export function apply_document_state(json: string, tablet_document: TabletDocument, camera: OrbitCamera): boolean {
   let parsed;
   try {
@@ -444,6 +474,9 @@ export function apply_document_state(json: string, tablet_document: TabletDocume
   if (parsed.document.landmark_fits !== undefined) tablet_document.landmark_fits = parsed.document.landmark_fits;
   // Files saved before spheres carry no `spheres` key: no spheres.
   tablet_document.spheres.push(...(parsed.document.spheres ?? []));
+  // Files without named shapes, and files saved before them, carry no key: none.
+  if (parsed.document.named_shapes !== undefined) tablet_document.named_shapes = parsed.document.named_shapes;
+  name_shape_of_older_file(tablet_document, parsed.document.animations ?? []);
   // Files saved before animations carry no `animations` key: no loops.
   tablet_document.animations.push(...(parsed.document.animations ?? []).map(animation_with_rows));
   if (parsed.document.pose_rig !== undefined) tablet_document.pose_rig = parsed.document.pose_rig;

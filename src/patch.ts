@@ -1177,10 +1177,10 @@ function find_pose_followers(tablet_document: TabletDocument, version_of_edit: n
   const layers = new Set<Layer>(); // of the patches found: an on-surface line lies on any of them
   // What moves by itself.
   for (const vertex of tablet_document.vertices) {
-    if (vertex.moved_shape_offset !== undefined || bone_is_turned_by_page(tablet_document, vertex.bone_id)) vertices.add(vertex.id);
+    if (vertex.shape_offsets !== undefined || bone_is_turned_by_page(tablet_document, vertex.bone_id)) vertices.add(vertex.id);
   }
   for (const stroke of tablet_document.strokes) {
-    if (stroke.moved_shape_handle_offsets !== undefined || stroke.closes_onto_stroke !== undefined) strokes.add(stroke.id);
+    if (stroke.shape_handle_offsets !== undefined || stroke.closes_onto_stroke !== undefined) strokes.add(stroke.id);
   }
   // What is carried along: lines on those vertices, patches with those lines, vertices pinned on
   // either, and so on until nothing is added.
@@ -1669,7 +1669,7 @@ const UNMOVED_PIN_EPSILON = 1e-10;
 // frame for unmoved pins silently undid edits of the other stroke
 // (plan-smooth-knot-wrong-handle.md Q3). Not an exact compare: the vertex is
 // stored in its bone's space, so reading it back after a move is off by rounding.
-// While the blink or the moved shape moves a line (pose_moves_strokes, plan-native-head-blink.md Q4) the same
+// While the blink or a named shape moves a line (pose_moves_strokes, plan-native-head-blink.md Q4) the same
 // positions are kept beside the document instead (update_blinked_vertex_positions): nothing
 // is written, whatever the weight.
 // Returns whether a stored vertex was moved.

@@ -1,6 +1,7 @@
 // What the document command line tool (document_cli.ts) does to a document, apart from
 // loading and saving it: show a piece, check the document, move pieces to another layer.
 
+import { is_shape_mix_track, shape_name_of_track } from "./animation";
 import { bones_changed_by_edit, set_bone_making } from "./bone_making_record";
 import { Layer, Patch, PatchId, StrokeId, TabletDocument, VertexId, stroke_by_id } from "./document";
 import { broken_references } from "./main_model_bone_part";
@@ -69,9 +70,28 @@ export function piece_text(tablet_document: TabletDocument, kind: PieceKind, id:
   return texts.join("\n");
 }
 
+// Two shapes with one name, and names that are not in the document's list of named shapes.
+function named_shape_problems(tablet_document: TabletDocument): string[] {
+  const problems: string[] = [];
+  const shape_names = new Set<string>();
+  for (const { name } of tablet_document.named_shapes ?? []) {
+    if (shape_names.has(name)) problems.push(`two named shapes are called "${name}"`);
+    shape_names.add(name);
+  }
+  const check_names = (owner: string, names: readonly string[]): void => {
+    for (const name of names) if (!shape_names.has(name)) problems.push(`${owner} uses the named shape "${name}", which is not in the list`);
+  };
+  for (const vertex of tablet_document.vertices) check_names(`point ${vertex.id}`, Object.keys(vertex.shape_offsets ?? {}));
+  for (const stroke of tablet_document.strokes) check_names(`line ${stroke.id}`, Object.keys(stroke.shape_handle_offsets ?? {}));
+  for (const animation of tablet_document.animations) {
+    check_names(`animation ${animation.name}`, animation.tracks.filter(is_shape_mix_track).map(shape_name_of_track));
+  }
+  return problems;
+}
+
 // Everything broken in the document, one line each; empty = nothing.
 export function document_problems(tablet_document: TabletDocument): string[] {
-  const problems = [...broken_references(tablet_document)];
+  const problems = [...broken_references(tablet_document), ...named_shape_problems(tablet_document)];
   // NOTE: the checks below look the patch's lines and points up, which fails on a missing one.
   if (problems.length > 0) {
     problems.push("(patch layers and fills are not checked until the problems above are fixed)");

@@ -7,7 +7,7 @@
 //
 // Last of all come the differences, which the user added by hand to single frames, a key's own too.
 import type { AnimationKey, AnimationPoseBox, AnimationTrack, DocumentAnimation, PoseRow, PoseValueName } from "./animation";
-import { POSE_ROWS, ROW_OF_POSE_VALUE, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
+import { POSE_ROWS, ROW_OF_POSE_VALUE, is_pose_track, pose_box_index_at_frame, pose_boxes_of_row, tracks_of_row } from "./animation";
 
 export type MoveKind = "hold_then_jump" | "even" | "slow_start" | "slow_start_and_end";
 
@@ -132,7 +132,7 @@ function key_stretch_at_frame(animation: DocumentAnimation, keys: readonly Anima
 // What the track shows at `frame`, a frame of the loop.
 export function moving_track_value_at_frame(animation: DocumentAnimation, track: AnimationTrack, part_weights: PartWeights, frame: number): number {
   const value = track_value_before_differences(animation, track, part_weights, frame);
-  if (track.pose_value === "moved_shape_mix") return value;
+  if (!is_pose_track(track)) return value;
   const moved_value = MOVED_VALUES[track.pose_value];
   if (moved_value === undefined) return value;
   const added_value = value_added_by_differences(animation, track.pose_value, frame);
@@ -152,7 +152,7 @@ export function track_value_before_differences(animation: DocumentAnimation, tra
   // Before the first key a value is at rest.
   if (track.keys.length === 0 || frame < track.keys[0].frame) return 0;
   const { value_before, key, next_key, held_frame_count } = key_stretch_at_frame(animation, track.keys, frame);
-  if (track.pose_value === "moved_shape_mix") return key.value;
+  if (!is_pose_track(track)) return key.value;
   const moved_value = MOVED_VALUES[track.pose_value];
   const row = ROW_OF_POSE_VALUE[track.pose_value];
   const frames_after_key = frame - key.frame;
