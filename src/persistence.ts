@@ -560,7 +560,8 @@ type SaveResult = { outcome: "saved" | "conflict" | "failed"; revision: string |
 // 64 KB then, so it stays off for ordinary saves.
 async function save_to_server(state: PersistenceState, name: string, json: string, base_revision: string | null, keepalive: boolean = false): Promise<SaveResult> {
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    // Drawing by hand must never end in a refused autosave: the server logs a broken joint instead.
+    const headers: Record<string, string> = { "Content-Type": "application/json", "X-Allow-Broken-Joints": "yes" };
     if (base_revision !== null) headers["X-Base-Revision"] = base_revision;
     const response = await fetch(document_url_of(state, name), { method: "POST", headers, body: json, keepalive });
     if (response.status === 409) {

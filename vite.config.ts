@@ -8,7 +8,10 @@
 //   POST /api/documents/<name>    -> write body to documents/<name>.json
 //                                    (after document_backup, see document_backup.ts);
 //                                    header X-Base-Revision in, X-Revision out; 409 when
-//                                    the file on disk is not the revision the save is based on
+//                                    the file on disk is not the revision the save is based on;
+//                                    422 when it breaks a smooth joint (src/smooth_joint_gaps.ts).
+//                                    With the header X-Allow-Broken-Joints that is only logged: the
+//                                    editor sends it, so that its autosave is never refused for this
 //   GET|HEAD /api/main-model-bone?bone=<exact bone name> -> the bone's part of the main model
 //                                    (documents/z-anatomy-man.json, src/main_model_bone_part.ts)
 //                                    as a document file, header X-Revision (of the part); left
@@ -65,6 +68,7 @@ import { Plugin, defineConfig } from "vite";
 import checker from "vite-plugin-checker";
 import { default_document_backup_root, document_backup } from "./document_backup";
 import type { TabletDocument } from "./src/document";
+import { smooth_joints_broken_by_save } from "./src/smooth_joint_gaps";
 import type { AnimationVideoRequest } from "./src/video_player";
 import { is_left_limb_bone_name } from "./src/limb_bone_names";
 import { local_day_text, set_bone_making } from "./src/bone_making_record";
@@ -175,13 +179,29 @@ function handle_document_load(name: string, response: ServerResponse): void {
   response.end(file_bytes);
 }
 
+// A document's file as stored.
+type DocumentFile = { version: number; camera: unknown; document: TabletDocument };
+
+// Only the current format is looked at: the page converts older ones when it loads them.
+function broken_joints_text(file_before: DocumentFile | null, file_after: DocumentFile): string | null {
+  if (file_after.version !== 7) return null;
+  try {
+    const document_before = file_before?.version === 7 ? file_before.document : null;
+    const broken = smooth_joints_broken_by_save(document_before, file_after.document);
+    return broken.length === 0 ? null : broken.join("; ");
+  } catch (error) {
+    return `the smooth joints cannot be checked: ${error}`;
+  }
+}
+
 function handle_document_save(name: string, request: IncomingMessage, response: ServerResponse): void {
   const chunks: Buffer[] = [];
   request.on("data", (chunk: Buffer) => chunks.push(chunk));
   request.on("end", () => {
     const body_bytes = Buffer.concat(chunks);
+    let file_after: DocumentFile;
     try {
-      JSON.parse(body_bytes.toString("utf8")); // refuse to persist a corrupt payload
+      file_after = JSON.parse(body_bytes.toString("utf8")); // refuse to persist a corrupt payload
     } catch {
       send_json(response, 400, { error: "body is not valid JSON" });
       return;
@@ -192,11 +212,23 @@ function handle_document_save(name: string, request: IncomingMessage, response: 
     // loaded (or last saved), and anything else on disk means someone else wrote in
     // between. No header is right only for a file that does not exist yet. The other
     // server process (dev / preview) can still write between this check and the rename.
+    let file_before: DocumentFile | null = null;
     if (fs.existsSync(file_path)) {
-      const revision_on_disk = compute_document_revision(fs.readFileSync(file_path));
+      const bytes_on_disk = fs.readFileSync(file_path);
+      const revision_on_disk = compute_document_revision(bytes_on_disk);
       if (request.headers["x-base-revision"] !== revision_on_disk) {
         console.error(`refused to save document ${name}: based on revision ${request.headers["x-base-revision"]}, the file is ${revision_on_disk}`);
         send_json(response, 409, { error: `document ${name} changed since this save's base revision`, revision: revision_on_disk });
+        return;
+      }
+      file_before = JSON.parse(bytes_on_disk.toString("utf8"));
+    }
+    const broken_joints = broken_joints_text(file_before, file_after);
+    if (broken_joints !== null) {
+      const is_allowed = request.headers["x-allow-broken-joints"] !== undefined;
+      console.error(`${is_allowed ? "saved" : "refused to save"} document ${name} with broken smooth joints: ${broken_joints}`);
+      if (!is_allowed) {
+        send_json(response, 422, { error: `document ${name} not saved, it breaks smooth joints: ${broken_joints}. Call enforce_smooth_knot for them, or send the header X-Allow-Broken-Joints to save it anyway` });
         return;
       }
     }
@@ -231,15 +263,12 @@ function handle_document_delete(name: string, response: ServerResponse): void {
 
 const main_model_file_path = path.join(documents_directory, `${MAIN_MODEL_DOCUMENT_NAME}.json`);
 
-// The main model's file as stored: { version, camera, document }.
-type MainModelFile = { version: number; camera: unknown; document: TabletDocument };
-
 // The parsed main model, kept while its modified time and size are unchanged: each open
 // one-bone page asks for its part every 2 s. Never changed in place (a put parses the file
 // again).
-let main_model_read: { mtime_ms: number; size: number; file: MainModelFile } | null = null;
+let main_model_read: { mtime_ms: number; size: number; file: DocumentFile } | null = null;
 
-function main_model_file(): MainModelFile {
+function main_model_file(): DocumentFile {
   const stat = fs.statSync(main_model_file_path);
   if (main_model_read === null || main_model_read.mtime_ms !== stat.mtimeMs || main_model_read.size !== stat.size) {
     main_model_read = { mtime_ms: stat.mtimeMs, size: stat.size, file: JSON.parse(fs.readFileSync(main_model_file_path, "utf8")) };
@@ -293,7 +322,7 @@ function handle_main_model_bone_save(bone_name: string, request: IncomingMessage
       return;
     }
     const main_model_bytes = fs.readFileSync(main_model_file_path);
-    let file: MainModelFile;
+    let file: DocumentFile;
     try {
       file = JSON.parse(main_model_bytes.toString("utf8"));
     } catch (error) {
