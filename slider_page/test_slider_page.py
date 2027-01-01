@@ -36,6 +36,16 @@ PINS_SETTLE_WITHIN_METERS = 5e-4
 # The app saves 2 s after a change and asks for a newer document every 2 s.
 SAVE_AND_POLL_MS = 5000
 CAMERA_NUMBERS = "[debug_camera.yaw, debug_camera.pitch, debug_camera.distance].map((number) => number.toFixed(3)).join(' ')"
+# The copied text goes into a list, so that a test never replaces what Khoa has on the clipboard.
+# The first way is refused, as it may be in the review server's sandbox: the app then uses the copy command.
+CATCH_COPIED_TEXT = """() => {
+  window.copied_texts = [];
+  if (navigator.clipboard) navigator.clipboard.writeText = async () => { throw new Error("refused by the test"); };
+  document.addEventListener("copy", (event) => {
+    copied_texts.push(document.activeElement.value);
+    event.preventDefault();
+  });
+}"""
 REVIEW_SERVER = Path.home() / "notes/claude/skills/khoa-plan/review/plan_review_server.py"
 SHEET_PERCENTS = [0, 50, 100]
 SHEET_CELL = (410, 450)
@@ -164,6 +174,13 @@ def check_controls(address: str, config: SliderPageConfig) -> list[CheckResult]:
         bookmark = open_page(browser, page.url)
         bookmark_state = [bookmark.evaluate(SHOWN_PERCENTS), bookmark.evaluate(CAMERA_NUMBERS)]
         results.append(CheckResult(name="the address brings sliders and camera back", is_passed=bookmark_state == saved_state))
+        page.evaluate(CATCH_COPIED_TEXT)
+        for way, copy_camera in {"C": lambda: page.keyboard.press("c"), "the Copy camera button": lambda: page.locator("#copy_camera_button").click()}.items():
+            copy_camera()
+            page.wait_for_function("copy_camera_button.textContent === 'Copied'")
+            copied = page.evaluate("copied_texts.pop()")
+            results.append(CheckResult(name=f"{way} copies the address with sliders and camera", is_passed=copied == page.url and "view=" in copied))
+            page.wait_for_function("copy_camera_button.textContent === 'Copy camera'")
         page.keyboard.press("a")
         aligned_by_key = page.evaluate(CAMERA_NUMBERS)
         is_aligned = aligned_by_key.split()[1] == "0.000" and aligned_by_key != zoomed_camera

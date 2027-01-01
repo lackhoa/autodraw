@@ -199,6 +199,21 @@ align_button.addEventListener("click", () => {
   align_view();
 });
 
+// The page's own address onto the clipboard: it holds the camera and my numbers, and pasted it opens on both.
+const copy_camera_button = document.getElementById("copy_camera_button");
+const COPY_RESULT_SHOWN_MS = 1500;
+async function copy_camera() {
+  write_address();
+  const is_copied = await window.debug_copy_text_to_clipboard(location.href);
+  if (is_copied) copy_camera_button.textContent = "Copied";
+  else copy_camera_button.textContent = "NOT copied";
+  setTimeout(() => { copy_camera_button.textContent = "Copy camera"; }, COPY_RESULT_SHOWN_MS);
+}
+copy_camera_button.addEventListener("click", () => {
+  copy_camera_button.blur();
+  copy_camera();
+});
+
 // The app's own switch between the picture view and the edit view, which shows every line and surface.
 const mesh_button = document.getElementById("mesh_button");
 const picture_button = document.getElementById("picture_button");
@@ -216,7 +231,7 @@ mesh_button.addEventListener("click", () => {
   toggle_mesh();
 });
 
-// Of the app's own keys only A (align) and V (mesh) work here; the arrows still move a slider that has the focus.
+// Of the app's own keys only A (align), C (copy camera) and V (mesh) work here; the arrows still move a slider that has the focus.
 for (const type of ["keydown", "keyup"]) {
   window.addEventListener(type, (event) => {
     const is_space = event.code === "Space";
@@ -224,9 +239,11 @@ for (const type of ["keydown", "keyup"]) {
     const is_first_press = type === "keydown" && !event.repeat;
     const is_plain = !event.ctrlKey && !event.metaKey && !event.altKey;
     const is_align = event.key.toLowerCase() === "a" && is_plain;
+    const is_copy_camera = event.key.toLowerCase() === "c" && is_plain;
     const is_mesh = event.key.toLowerCase() === "v" && is_plain;
     if (is_space && is_first_press) flip_to_today_and_back();
     if (is_align && is_first_press) align_view();
+    if (is_copy_camera && is_first_press) copy_camera();
     if (is_mesh && is_first_press) toggle_mesh();
     if (is_space || is_mesh || event.target.type !== "range") event.stopImmediatePropagation();
   }, true);

@@ -8230,6 +8230,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   (window as unknown as { debug_bone_name_panel_text: unknown }).debug_bone_name_panel_text = bone_name_panel_text;
   // A link to this page that opens on the view it shows now (src/view_link.ts).
   (window as unknown as { debug_view_link: unknown }).debug_view_link = current_view_link;
+  // For the slider page's "Copy camera" button (slider_page/after_app.js).
+  (window as unknown as { debug_copy_text_to_clipboard: unknown }).debug_copy_text_to_clipboard = copy_text_to_clipboard;
   // The user whose saved view this tab reads and writes (setup.view_state); null when the
   // page has no saved view.
   let view_state_user_name_in_use: string | null = null;
