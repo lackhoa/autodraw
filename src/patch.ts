@@ -325,8 +325,9 @@ function append_loft_mesh_from_rails(rails: LoftRails, camera: OrbitCamera, colo
 // point at u = i / columns, v = j / rows. Shared by the mesh and the contour
 // extraction (contour.ts), so both see the exact same surface.
 // `border_normals` (Coons patches of strokes only, plan-shading-seams Q10): the surface's own
-// normal at the points of the grid's outer ring, null inside and where it is undefined (a
-// collapsed corner). Its sign is arbitrary; the picture view's shading reads it in place of
+// normal at the points of the grid's outer ring, null inside and where it is undefined. At the
+// collapsed corner of a three-sided patch: the normal of the plane of the two sides that meet
+// there. Its sign is arbitrary; the picture view's shading reads it in place of
 // the one-sided difference there, so two patches that meet smoothly shade the same at
 // their seam.
 export type SurfaceGrid = { columns: number; rows: number; positions: V3[][]; border_normals?: (V3 | null)[][] };
@@ -374,8 +375,10 @@ function coons_surface_grid(sides: Side[], tablet_document: TabletDocument): Sur
     column[cells] = normal(top_backwards[cells - i].tangent, across_bottom_top[i].top);
     border_normals.push(column);
   }
+  // Without a normal there, the shader leaves most of the first cell unshaded: a bright triangle.
+  if (left_backwards === null) border_normals[0].fill(normal(bottom[0].tangent, top_backwards[cells].tangent));
   for (let j = 1; j < cells; j++) {
-    border_normals[0][j] = left_backwards === null ? null : normal(across_left_right[j].left, left_backwards[cells - j].tangent);
+    if (left_backwards !== null) border_normals[0][j] = normal(across_left_right[j].left, left_backwards[cells - j].tangent);
     border_normals[cells][j] = normal(across_left_right[j].right, right[j].tangent);
   }
   return { columns: cells, rows: cells, positions, border_normals };
@@ -650,15 +653,20 @@ export function append_flat_grid_mesh_with_normals(grid: SurfaceGrid, color: Col
 export function append_one_level_shaded_grid_mesh(grid: SurfaceGrid, color: Color, is_indexed: boolean, out: VertexSink): void {
   const positions = grid.positions;
   const normals: V3[][] = [];
+  const normal_from_grid = (i: number, j: number): V3 => {
+    const along_i = v3_sub(positions[Math.min(i + 1, grid.columns)][j], positions[Math.max(i - 1, 0)][j]);
+    const along_j = v3_sub(positions[i][Math.min(j + 1, grid.rows)], positions[i][Math.max(j - 1, 0)]);
+    return v3_cross(along_i, along_j);
+  };
   for (let i = 0; i <= grid.columns; i++) {
     const column: V3[] = [];
     for (let j = 0; j <= grid.rows; j++) {
-      const along_i = v3_sub(positions[Math.min(i + 1, grid.columns)][j], positions[Math.max(i - 1, 0)][j]);
-      const along_j = v3_sub(positions[i][Math.min(j + 1, grid.rows)], positions[i][Math.max(j - 1, 0)]);
-      const from_grid = v3_cross(along_i, along_j);
+      const from_grid = normal_from_grid(i, j);
       // At the border the surface's own normal, turned to the grid's side (plan-shading-seams Q10).
       const exact = grid.border_normals?.[i][j] ?? null;
-      const cross = exact === null ? from_grid : v3_dot(exact, from_grid) < 0 ? v3_scale(exact, -1) : exact;
+      // A collapsed corner (column 0) has no side of its own, only rounding noise: the next column's.
+      const grid_side = i === 0 && v3_length(from_grid) < 1e-11 ? normal_from_grid(1, j) : from_grid;
+      const cross = exact === null ? from_grid : v3_dot(exact, grid_side) < 0 ? v3_scale(exact, -1) : exact;
       column.push(v3_scale(shading_normal(cross), ONE_LEVEL_SHADED_NORMAL_LENGTH));
     }
     normals.push(column);
