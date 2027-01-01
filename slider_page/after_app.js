@@ -239,11 +239,12 @@ mesh_button.addEventListener("click", () => {
 // the mesh view: the picture view always shows her as she will look (Khoa, 2027-01-01).
 const changes_button = document.getElementById("changes_button");
 const changes_legend = document.getElementById("changes_legend");
+document.getElementById("changes_full_color").textContent = `full colour at ${slider_page_data.changes_full_color_mm} mm`;
 let changes_are_on = false; // stays on behind the picture view, and is back with the mesh
 function draw_changes() {
   const is_shown = changes_are_on && !is_picture_view();
   if (is_shown === !changes_legend.hidden) return;
-  window.debug_show_shape_changes_since(is_shown ? JSON.stringify(slider_page_data.today) : null);
+  window.debug_show_shape_changes_since(is_shown ? JSON.stringify(slider_page_data.today) : null, slider_page_data.changes_full_color_mm);
   changes_legend.hidden = !is_shown;
   if (is_shown) changes_button.textContent = "Hide changes";
   else changes_button.textContent = "Show changes";

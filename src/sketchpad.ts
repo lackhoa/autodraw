@@ -8277,13 +8277,13 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     debug_request_render: request_render,
     // Colours the patches by how far they are from the drawing in `json_before`, for the slider
     // page's "Show changes" button (slider_page/after_app.js); null = back to the usual look.
-    debug_show_shape_changes_since: (json_before: string | null) => {
+    debug_show_shape_changes_since: (json_before: string | null, full_color_mm: number) => {
       surface_before = null;
       if (json_before !== null) {
         const document_before = empty_document();
         if (!apply_document_state(json_before, document_before, default_camera())) throw new Error("the earlier drawing cannot be read");
         update_pinned_vertex_positions(document_before);
-        surface_before = surface_before_of_document(document_before);
+        surface_before = surface_before_of_document(document_before, full_color_mm);
       }
       request_render();
     },

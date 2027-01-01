@@ -31,11 +31,11 @@ const OUTSIDE_COLOR: Rgb = { r: 0.9, g: 0.22, b: 0.16 };
 const INSIDE_COLOR: Rgb = { r: 0.18, g: 0.36, b: 0.95 };
 
 // Grey at 0, toward red when positive (outside), toward blue when negative (inside), full at
-// FULL_COLOR_DIFFERENCE_MM and beyond.
-export function surface_difference_color(difference_mm: number): Rgb {
+// `full_color_mm` and beyond.
+export function surface_difference_color(difference_mm: number, full_color_mm: number = FULL_COLOR_DIFFERENCE_MM): Rgb {
   let full_color = OUTSIDE_COLOR;
   if (difference_mm < 0) full_color = INSIDE_COLOR;
-  const t = Math.min(1, Math.abs(difference_mm) / FULL_COLOR_DIFFERENCE_MM);
+  const t = Math.min(1, Math.abs(difference_mm) / full_color_mm);
   return {
     r: ON_REFERENCE_COLOR.r + (full_color.r - ON_REFERENCE_COLOR.r) * t,
     g: ON_REFERENCE_COLOR.g + (full_color.g - ON_REFERENCE_COLOR.g) * t,

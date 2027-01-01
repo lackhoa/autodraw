@@ -28,9 +28,10 @@ export type SurfaceBefore = {
   outward_sign_by_patch: Map<PatchId, number>; // filled in when a patch is first found changed
   // By the patch grid measured: the sketchpad compares the arrays to see whether a patch changed.
   colors_by_grid: WeakMap<SurfaceGrid, GridPointDifferenceColors>;
+  full_color_mm: number; // a move this far, or further, has the full colour
 };
 
-export function surface_before_of_document(document_before: TabletDocument): SurfaceBefore {
+export function surface_before_of_document(document_before: TabletDocument, full_color_mm: number): SurfaceBefore {
   const grid_by_patch = new Map<PatchId, SurfaceGrid>();
   const corner_numbers_by_layer = new Map<Layer, number[]>();
   for (const patch of document_before.patches) {
@@ -46,7 +47,7 @@ export function surface_before_of_document(document_before: TabletDocument): Sur
   }
   const corners_by_layer = new Map<Layer, Float64Array>();
   for (const [layer, corner_numbers] of corner_numbers_by_layer) corners_by_layer.set(layer, new Float64Array(corner_numbers));
-  return { grid_by_patch, corners_by_layer, outward_sign_by_patch: new Map(), colors_by_grid: new WeakMap() };
+  return { grid_by_patch, corners_by_layer, outward_sign_by_patch: new Map(), colors_by_grid: new WeakMap(), full_color_mm };
 }
 
 function push_grid_corners(grid: SurfaceGrid, corner_numbers: number[]): void {
@@ -112,7 +113,7 @@ function outward_sign_of_grid(grid: SurfaceGrid, corners: Float64Array): number 
 export function shape_change_colors(before: SurfaceBefore, patch: PatchId, layer: Layer, grid: SurfaceGrid): GridPointDifferenceColors {
   const cached = before.colors_by_grid.get(grid);
   if (cached !== undefined) return cached;
-  const colors = shape_changes_mm(before, patch, layer, grid).map((column) => column.map(surface_difference_color));
+  const colors = shape_changes_mm(before, patch, layer, grid).map((column) => column.map((change_mm) => surface_difference_color(change_mm, before.full_color_mm)));
   before.colors_by_grid.set(grid, colors);
   return colors;
 }

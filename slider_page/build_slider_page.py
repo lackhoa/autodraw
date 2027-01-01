@@ -17,6 +17,7 @@ The config lies next to the trial documents; its paths are relative to it (~ wor
       "pivot": [0, -0.045, 0],                 what the camera turns around, meters
       "distance": 0.45,                        how far the camera is, meters
       "show_above_meters": -0.27,              optional: leave out what is lower (faster)
+      "changes_full_color_mm": 1,              optional: the heatmap's full colour, for small changes (else 5)
       "opens_at": {"brow": 70}                 optional: percents the page opens at ("all" without parts)
       "recommended": {"brow": 70, "eye": 0}    optional: the percents you recommend, for every slider
     }
@@ -52,7 +53,7 @@ What every slider page does, so that Khoa never has to learn a new one:
 - V, or the mesh button: the app's own edit view, with every line and surface, and back.
 - H, or the Show changes button: a heatmap of how far each place is from today, only in the mesh view
   (in the picture view H goes there first). Red is further out,
-  blue further in, full colour at 5 mm, as in the app's difference shading. It follows the sliders.
+  blue further in, full colour at 5 mm (as in the app's difference shading) or "changes_full_color_mm". It follows the sliders.
 - It opens in the app's own picture view. Nothing can be edited, nothing is saved to a document.
 
 What cannot be blended stops the build: another number of points or lines, or a point pinned to
@@ -99,6 +100,7 @@ class SliderPageConfig:
     pivot: list[float]
     distance: float
     show_above_meters: float | None
+    changes_full_color_mm: float
     opens_at: dict[str, float]  # percent by slider name
     recommended: dict[str, float]  # percent by slider name, empty = no recommendation
 
@@ -129,6 +131,7 @@ def read_slider_page_config(config_file: Path) -> SliderPageConfig:
         pivot=raw["pivot"],
         distance=raw["distance"],
         show_above_meters=raw.get("show_above_meters"),
+        changes_full_color_mm=raw.get("changes_full_color_mm", 5),
         opens_at=raw.get("opens_at", {}),
         recommended=raw.get("recommended", {}),
     )
@@ -244,6 +247,7 @@ def slider_page_html(config: SliderPageConfig, today: dict, changes_by_part: dic
         "parts": {name: [[change.path, change.step] for change in changes] for name, changes in changes_by_part.items()},
         "settings": json.loads(PAGE_SETTINGS_FILE.read_text(encoding="utf8")),
         "opening_percents": config.opens_at,
+        "changes_full_color_mm": config.changes_full_color_mm,
         "recommended_percents": config.recommended,
         "labels": {part.name: part.label for part in config.parts},
         "opening_camera": {"pivot": dict(zip("xyz", config.pivot)), "yaw": 0, "pitch": 0, "distance": config.distance},
