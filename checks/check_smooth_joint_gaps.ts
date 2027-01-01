@@ -1,7 +1,5 @@
-// Node check: the save check finds a joint a script breaks, and no joint a cut only renames.
-// Also prints the joints that dragging a point breaks, which does not fail the check: straightening
-// one end of a line turns its handle at the other end (swing_offset_into_plane), where nothing
-// straightens the joint again. Found 2027-01-01, not fixed. Run from the repo root:
+// Node check: the save check finds a joint a script breaks, and no joint a cut only renames; and
+// dragging a point leaves every smooth joint smooth. Run from the repo root:
 //   node_modules/.bin/esbuild checks/check_smooth_joint_gaps.ts --bundle --platform=node --format=esm --outfile=tmp/check_smooth_joint_gaps.mjs && node tmp/check_smooth_joint_gaps.mjs
 
 import { readFileSync } from "node:fs";
@@ -50,7 +48,7 @@ for (const name of ["z-anatomy-man", "character-1"]) {
     }
   }
   check(`${name}: a handle bent by 7 mm is found at every joint that is smooth today`, missed === 0, `${missed} missed, ${off_today.length} joints are off today`);
-  console.log(`note ${name}: ${by_drags.length} times a drag broke a joint${by_drags.map((text) => `\n  ${text}`).join("")}`);
+  check(`${name}: dragging points breaks none`, by_drags.length === 0, by_drags.length === 0 ? "none" : `${by_drags.length}:\n  ${by_drags.join("\n  ")}`);
   check(`${name}: cutting lines breaks none`, by_cuts.length === 0, by_cuts.length === 0 ? "none" : `${by_cuts.length}:\n  ${by_cuts.slice(0, 12).join("\n  ")}`);
 }
 if (failures > 0) process.exit(1);

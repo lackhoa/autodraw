@@ -3,7 +3,8 @@
 // a shared vertex table, so strokes connected at a vertex can never tear apart.
 // Free-handle representation (plan-tablet-free-handles-coplanar.md): both
 // interior handles are free 3D offsets from the straight line's 1/3 and 2/3
-// points. Invariant: d0, d3 and the chord are coplanar — kept by
+// points. Invariant, except for a line smooth at both ends (set_handle_point_at_vertex):
+// d0, d3 and the chord are coplanar — kept by
 // swing_offset_into_plane (imported control points get d3 swung into d0's
 // plane), in-plane and swing handle drags (edit_mode.ts), and
 // move_vertex (a chord change rotates both offsets with it).
@@ -1479,8 +1480,16 @@ function handle_point_at_vertex(stroke: Stroke, tablet_document: TabletDocument,
   return handle_key_at_vertex(stroke, vertex_id) === "d0" ? points.p1 : points.p2;
 }
 
+function stroke_is_smooth_at_other_end(tablet_document: TabletDocument, stroke: Stroke, vertex_id: VertexId): boolean {
+  const other_vertex = stroke.p0_vertex === vertex_id ? stroke.p3_vertex : stroke.p0_vertex;
+  return smooth_knots_at_vertex(tablet_document, other_vertex).some((knot) => knot.stroke_a === stroke.id || knot.stroke_b === stroke.id);
+}
+
 // Place the handle next to `vertex_id` at a world point, keeping the stroke's
-// other handle coplanar with the chord (swung into the new plane).
+// other handle coplanar with the chord (swung into the new plane). Not when the line is smooth at
+// its other end too: the swing would break that joint, and nothing straightens it afterwards
+// (one step only, plan-smooth-knot-wrong-handle.md Q4). Such a line may then not be flat: its two
+// neighbours give the directions at its ends, and those need not lie in one plane with the chord.
 function set_handle_point_at_vertex(stroke: Stroke, tablet_document: TabletDocument, vertex_id: VertexId, handle_point: V3): void {
   const p0 = vertex_position(tablet_document, stroke.p0_vertex);
   const p3 = vertex_position(tablet_document, stroke.p3_vertex);
@@ -1495,7 +1504,7 @@ function set_handle_point_at_vertex(stroke: Stroke, tablet_document: TabletDocum
   if (stroke.has_one_handle === true) {
     // The one handle moved: the offset at the other end is the same offset.
     world_offsets[other_key] = { ...world_offsets[key] };
-  } else {
+  } else if (!stroke_is_smooth_at_other_end(tablet_document, stroke, vertex_id)) {
     world_offsets[other_key] = swing_offset_into_plane(chord_direction(p0, p3), world_offsets[key], world_offsets[other_key]);
   }
   set_stroke_world_handle_offsets(stroke, tablet_document, world_offsets);

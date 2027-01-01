@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { default_camera } from "../src/camera";
 import {
-  StartLine, StrokeControlPoints, TabletDocument, VertexId, bezier_point, bezier_tangent, empty_document, enforce_midline,
+  StartLine, Stroke, StrokeControlPoints, TabletDocument, VertexId, bezier_point, bezier_tangent, empty_document, enforce_midline,
   move_vertex_continuing_lines, pin_by_vertex, start_lines_at_vertex, stroke_by_id, stroke_control_points,
   stroke_world_handle_offsets, vertex_is_on_midline, vertex_is_pinned, vertex_position,
 } from "../src/document";
@@ -200,9 +200,12 @@ function out_of_plane(chord: V3, d0: V3, d3: V3): number {
 
 // 3. A sideways, longer drag of every vertex: one-handle lines keep equal offsets; offsets
 // and chord stay coplanar on the lines that were coplanar as stored (a piece of a line that
-// is not planar is not planar either).
+// is not planar is not planar either). A line smooth at both ends may leave its plane: there the
+// joints come first (set_handle_point_at_vertex).
 {
-  let one_handle_lines = 0, unequal = 0, worst_coplanar = 0, not_planar_as_stored = 0;
+  let one_handle_lines = 0, unequal = 0, worst_coplanar = 0, not_planar_as_stored = 0, worst_smooth_at_both_ends = 0, worst_smooth_where = "";
+  const is_smooth_at_both_ends = (stroke: Stroke): boolean => [stroke.p0_vertex, stroke.p3_vertex].every((end) =>
+    source.smooth_knots.some((knot) => knot.vertex === end && (knot.stroke_a === stroke.id || knot.stroke_b === stroke.id)));
   for (const stroke of source.strokes) {
     const points = stroke_control_points(stroke, source);
     const offsets = stroke_world_handle_offsets(stroke, source);
@@ -234,10 +237,17 @@ function out_of_plane(chord: V3, d0: V3, d3: V3): number {
       }
       if (was_planar.get(line.stroke_id) !== true) continue;
       const points = stroke_control_points(stroke, doc);
-      worst_coplanar = Math.max(worst_coplanar, out_of_plane(v3_sub(points.p3, points.p0), offsets.d0, offsets.d3));
+      const distance = out_of_plane(v3_sub(points.p3, points.p0), offsets.d0, offsets.d3);
+      if (!is_smooth_at_both_ends(stroke)) {
+        worst_coplanar = Math.max(worst_coplanar, distance);
+      } else if (distance > worst_smooth_at_both_ends) {
+        worst_smooth_at_both_ends = distance;
+        worst_smooth_where = `line ${stroke.id}, point ${vertex} dragged`;
+      }
     }
   }
   check(`one-handle lines keep equal offsets (${one_handle_lines} lines dragged, ${unequal} unequal)`, unequal === 0);
+  console.log(`  lines smooth at both ends leave their plane by at most ${worst_smooth_at_both_ends.toExponential(2)} of the chord (${worst_smooth_where})`);
   check(`offsets and chord stay coplanar (worst d3 out of plane ${worst_coplanar.toExponential(2)} of the chord)`, worst_coplanar < 1e-9);
 }
 
