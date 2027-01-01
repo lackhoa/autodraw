@@ -217,13 +217,17 @@ copy_camera_button.addEventListener("click", () => {
 // The app's own switch between the picture view and the edit view, which shows every line and surface.
 const mesh_button = document.getElementById("mesh_button");
 const picture_button = document.getElementById("picture_button");
+function is_picture_view() {
+  return picture_button.classList.contains("armed");
+}
 function show_mesh_button() {
-  if (picture_button.classList.contains("armed")) mesh_button.textContent = "Show mesh";
+  if (is_picture_view()) mesh_button.textContent = "Show mesh";
   else mesh_button.textContent = "Hide mesh";
 }
 function toggle_mesh() {
   picture_button.click();
   show_mesh_button();
+  draw_changes();
 }
 show_mesh_button();
 mesh_button.addEventListener("click", () => {
@@ -231,19 +235,28 @@ mesh_button.addEventListener("click", () => {
   toggle_mesh();
 });
 
-// Heatmap: how far each place is from today, wherever the sliders are (src/shape_changes.ts).
+// Heatmap: how far each place is from today, wherever the sliders are (src/shape_changes.ts). Only in
+// the mesh view: the picture view always shows her as she will look (Khoa, 2027-01-01).
 const changes_button = document.getElementById("changes_button");
 const changes_legend = document.getElementById("changes_legend");
-function show_changes(is_shown) {
+let changes_are_on = false; // stays on behind the picture view, and is back with the mesh
+function draw_changes() {
+  const is_shown = changes_are_on && !is_picture_view();
+  if (is_shown === !changes_legend.hidden) return;
   window.debug_show_shape_changes_since(is_shown ? JSON.stringify(slider_page_data.today) : null);
   changes_legend.hidden = !is_shown;
   if (is_shown) changes_button.textContent = "Hide changes";
   else changes_button.textContent = "Show changes";
 }
+function toggle_changes() {
+  changes_are_on = changes_legend.hidden;
+  if (changes_are_on && is_picture_view()) toggle_mesh();
+  else draw_changes();
+}
 changes_button.textContent = "Show changes";
 changes_button.addEventListener("click", () => {
   changes_button.blur();
-  show_changes(changes_legend.hidden);
+  toggle_changes();
 });
 
 // Of the app's own keys only A (align), C (copy camera), H (changes) and V (mesh) work here; the arrows still move a slider that has the focus.
@@ -261,7 +274,7 @@ for (const type of ["keydown", "keyup"]) {
     if (is_align && is_first_press) align_view();
     if (is_copy_camera && is_first_press) copy_camera();
     if (is_mesh && is_first_press) toggle_mesh();
-    if (is_changes && is_first_press) show_changes(changes_legend.hidden);
+    if (is_changes && is_first_press) toggle_changes();
     if (is_space || is_mesh || event.target.type !== "range") event.stopImmediatePropagation();
   }, true);
 }

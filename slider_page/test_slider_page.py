@@ -102,9 +102,10 @@ def is_same_picture(first: Image.Image, second: Image.Image) -> bool:
     return ImageChops.difference(first, second).getbbox() is None
 
 
-def colored_pixel_count(picture: Image.Image) -> int:
-    hue_less_limit = 12  # the picture view itself is grey
-    return sum(1 for pixel in picture.getdata() if max(pixel) - min(pixel) > hue_less_limit)
+def changed_pixel_count(picture: Image.Image) -> int:
+    """Red or blue as the heatmap paints them; the mesh view's own lines count a little too."""
+    clearly = 25
+    return sum(1 for red, green, blue in picture.getdata() if red - max(green, blue) > clearly or blue - max(red, green) > 3 * clearly)
 
 
 def drag_slider(page: Page, selector: str, start_share: float, end_share: float, is_released: bool = True) -> None:
@@ -197,18 +198,31 @@ def check_controls(address: str, config: SliderPageConfig) -> list[CheckResult]:
 
         page.wait_for_timeout(400)
         picture_view = model_picture(page)
+        page.keyboard.press("v")
+        page.wait_for_timeout(400)
+        mesh_count = changed_pixel_count(model_picture(page))  # its lines have colours of their own
+        page.keyboard.press("v")
+        page.wait_for_timeout(400)
         page.keyboard.press("h")
         page.wait_for_timeout(1000)
-        changes_at_target = model_picture(page)
-        results.append(CheckResult(name="H colours the places that changed", is_passed=colored_pixel_count(changes_at_target) > 0))
+        changes_at_target = changed_pixel_count(model_picture(page))
+        results.append(CheckResult(name="H in the picture view goes to the mesh and colours the places that changed", is_passed=changes_at_target > mesh_count * 1.02 and page.locator("#changes_legend").is_visible()))
         page.keyboard.press("Space")
         wait_until_shown(page)
-        results.append(CheckResult(name="the changes follow the sliders: at today nothing is coloured", is_passed=colored_pixel_count(model_picture(page)) == colored_pixel_count(picture_view)))
+        results.append(CheckResult(name="the changes follow the sliders: fewer coloured places at today", is_passed=changed_pixel_count(model_picture(page)) < changes_at_target))
         page.keyboard.press("Space")
         wait_until_shown(page)
+        page.keyboard.press("v")
+        page.wait_for_timeout(400)
+        results.append(CheckResult(name="the picture view shows no changes", is_passed=is_same_picture(picture_view, model_picture(page)) and not page.locator("#changes_legend").is_visible()))
+        page.keyboard.press("v")
+        page.wait_for_timeout(1000)
+        results.append(CheckResult(name="the changes are back with the mesh", is_passed=changed_pixel_count(model_picture(page)) == changes_at_target))
         page.locator("#changes_button").click()
         page.wait_for_timeout(400)
-        results.append(CheckResult(name="the changes button goes back to the picture", is_passed=is_same_picture(picture_view, model_picture(page))))
+        results.append(CheckResult(name="the changes button takes them off the mesh", is_passed=changed_pixel_count(model_picture(page)) == mesh_count))
+        page.keyboard.press("v")
+        page.wait_for_timeout(400)
         page.locator("#big_slider").focus()  # V must also work right after a slider was moved
         page.keyboard.press("v")
         page.wait_for_timeout(400)
