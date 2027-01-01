@@ -102,6 +102,11 @@ def is_same_picture(first: Image.Image, second: Image.Image) -> bool:
     return ImageChops.difference(first, second).getbbox() is None
 
 
+def colored_pixel_count(picture: Image.Image) -> int:
+    hue_less_limit = 12  # the picture view itself is grey
+    return sum(1 for pixel in picture.getdata() if max(pixel) - min(pixel) > hue_less_limit)
+
+
 def drag_slider(page: Page, selector: str, start_share: float, end_share: float, is_released: bool = True) -> None:
     box = page.locator(selector).bounding_box()
     y = box["y"] + box["height"] / 2
@@ -192,6 +197,18 @@ def check_controls(address: str, config: SliderPageConfig) -> list[CheckResult]:
 
         page.wait_for_timeout(400)
         picture_view = model_picture(page)
+        page.keyboard.press("h")
+        page.wait_for_timeout(1000)
+        changes_at_target = model_picture(page)
+        results.append(CheckResult(name="H colours the places that changed", is_passed=colored_pixel_count(changes_at_target) > 0))
+        page.keyboard.press("Space")
+        wait_until_shown(page)
+        results.append(CheckResult(name="the changes follow the sliders: at today nothing is coloured", is_passed=colored_pixel_count(model_picture(page)) == colored_pixel_count(picture_view)))
+        page.keyboard.press("Space")
+        wait_until_shown(page)
+        page.locator("#changes_button").click()
+        page.wait_for_timeout(400)
+        results.append(CheckResult(name="the changes button goes back to the picture", is_passed=is_same_picture(picture_view, model_picture(page))))
         page.locator("#big_slider").focus()  # V must also work right after a slider was moved
         page.keyboard.press("v")
         page.wait_for_timeout(400)

@@ -15,4 +15,9 @@
 #slider_bar button, #slider_bar select { font: inherit; color: #ddd; background: #2a2a30; border: 1px solid #555; border-radius: 6px; padding: 2px 7px; cursor: pointer; }
 #slider_bar button:hover { border-color: #999; color: #fff; }
 #slider_bar .help { color: #aaa; margin-left: auto; padding: 2px 6px; cursor: help; }
+#slider_bar #changes_legend { margin-top: 6px; color: #aaa; }
+#slider_bar #changes_legend i { display: inline-block; width: 11px; height: 11px; margin: 0 4px 0 6px; border-radius: 2px; vertical-align: -1px; }
+#slider_bar #changes_legend .inside { background: rgb(18% 36% 95%); margin-left: 0; }
+#slider_bar #changes_legend .same { background: rgb(62% 62% 62%); }
+#slider_bar #changes_legend .outside { background: rgb(90% 22% 16%); }
 #slider_bar [hidden] { display: none; }

@@ -18,6 +18,7 @@ import { HotkeyAction, hotkey_action_of_key_press, is_nudge_action, keyboard_is_
 import { open_command_palette, toolbar_button_commands } from "./command_palette";
 import { OrbitCamera, camera_basis, camera_eye, camera_orbit, camera_pen_ray, camera_screen_projector, camera_snap_to_axis_view, camera_view_projection, camera_world_to_screen, camera_with_pixel_limit, camera_world_units_per_pixel, camera_world_units_per_pixel_at_position, default_camera, starting_camera_snap_state } from "./camera";
 import { copy_text_to_clipboard } from "./clipboard";
+import { SurfaceBefore, shape_change_colors, surface_before_of_document } from "./shape_changes";
 import { ALL_LAYERS, BoneTurn, EYEBALL_BONE_ID, MIRRORED_EYEBALL_BONE_ID, pose_key, nearest_point_on_stroke_world, Layer, bone_by_id, Patch, extrude_loop, set_vertex_world_position, SKULL_BONE_ID, set_blink_weight, ShapeMixes, face_shape_names, document_is_drawn_in_shapes, named_shape_moves_something, set_shape_mixes, shape_mixes_key, shape_mixes_with_rest,set_bone_turns, StrokeId, StrokeWidths, TabletDocument, VertexId, VertexPin, add_patch, add_straight_stroke, add_vertex,bezier_point, copy_layer_strokes, delete_stroke, first_layer_with_strokes, pin_vertex_to_stroke, vertex_can_pin_to_stroke, vertex_ends_midline_stroke, detach_stroke_end_from_shared_vertex, stroke_end_can_detach_from_shared_vertex, empty_document, enforce_midline, garbage_collect_vertices, move_vertex, move_vertex_continuing_lines, StartLine, start_lines_at_vertex, patch_layer, pin_by_vertex, reflect_new_stroke_onto_stored_side, smooth_knot_between_strokes, smooth_knots_at_vertex, smooth_strokes, split_stroke, straighten_strokes, Stroke, transfer_stroke_style, stroke_by_id, stroke_control_points, stroke_is_inhibited, set_stroke_inhibited, set_stroke_control_value, store_stroke_profile, stroke_fade_profile_or_null, stroke_width_profile, stroke_width_at, stroke_handle_bone_id, bone_is_eyeball, patch_is_on_eyeball, sphere_is_on_eyeball, Sphere, strongest_stroke_width_index_at, StrokeProfileKind, make_stroke_untouched, set_vertex_junction_value, vertex_junction_value, stroke_control_value_is_editable, stroke_end_vertex, stroke_is_touched, stroke_fade_profile, stroke_width_control_value_influence_at, set_strokes_have_one_handle, duplicate_strokes, set_strokes_always_drawn, set_stroke_drawn_whole_facing_within_turns, stroke_view_angle_turns, stroke_drawn_control_points_of_side, stroke_drawn_single_handle_point_of_side, stroke_has_mirrored_picture, patch_has_mirrored_picture, mirrored_across_midline, unsmooth_strokes, unpin_vertices, vertex_by_id, vertex_is_pinned, surface_pin_by_vertex, drop_surface_pins_of_missing_patches, vertex_is_on_layers, vertex_is_on_midline, vertex_position, vertex_world_position, world_from_bone } from "./document";
 import { CONTROL_POINT_PICK_RADIUS_PIXELS, EditState, HandleMode, STROKE_PICK_RADIUS_PIXELS, TAP_MAX_MOVEMENT_PIXELS, begin_edit_state, camera_of_side, move_handle_position, pen_is_on_move_handle, camera_plane_drag, distance_along_loop_normal, edit_nudge_handle, edit_pen_down, edit_pen_move, edit_pen_up, vertex_can_merge_into, merge_vertex_into, nearest_point_on_segment, nearest_t_on_stroke_screen, mirrored_vertex_positions, pick_stroke, pick_stroke_point, pick_vertex, screen_of_side } from "./edit_mode";
 import { begin_history_step, cancel_history_step, clear_history, create_history_state, end_history_step, jump_history, redo, undo } from "./history";
@@ -67,7 +68,7 @@ import { bone_making_text, bones_changed_by_edit, set_bone_making } from "./bone
 import { FrameJudge, add_drawn_frames, create_frame_judge, frames_played_by_loops } from "./animation_as_authored";
 import { add_frame_to_speed_readout, create_speed_readout, show_judged_frame_count } from "./speed_readout";
 import { AnimationVideoResult, animation_video_length, request_animation_video, show_animation_video } from "./video_player";
-import { FetchedDocument, apply_fetched_document, create_persistence_state, fetch_current_document, fetch_document_if_changed_elsewhere, flush_autosave, fork_document_to_conflict_copy, has_unsaved_edits, list_documents_from_server, load_current_document_on_startup, remember_camera, rename_document, schedule_autosave, switch_document } from "./persistence";
+import { FetchedDocument, apply_document_state, apply_fetched_document, create_persistence_state, fetch_current_document, fetch_document_if_changed_elsewhere, flush_autosave, fork_document_to_conflict_copy, has_unsaved_edits, list_documents_from_server, load_current_document_on_startup, remember_camera, rename_document, schedule_autosave, switch_document } from "./persistence";
 import { AnimationLoopPart, AnimationPoseBox, AnimationPoseValues, DocumentAnimation, LoopBall, POSE_ROWS, POSE_VALUES_AT_REST, PoseRow, PoseValueName, animation_has_poses, animation_with_poses, animations_that_are_on, animations_need_posed_copy, ball_of_animations, held_pose_values_at_frame, loop_frame_at_time, pose_box_index_at_frame, pose_boxes_of_row, animation_seconds_playing, HAIR_FLUTTER_SHAPE_NAME, pose_value_of, shape_mix_value_name, shape_mixes_of_pose_values, animations_set_shape_mix,animation_playback_play, animation_playback_stop, create_animation_playback, pose_values_of_animations, record_of_pose_rows, shown_pose_values_at_frame } from "./animation";
 import { PART_WEIGHTS_WHEN_NOT_SET, PartWeights, frames_before_pose, placed_differences, placed_differences_of_row, pose_index_of_difference_at_frame } from "./animation_moves";
 import { all_rows_can_lose_frame, animation_with_in_between, animation_with_length_of_all_rows, animation_with_pose_end_moved, animation_with_pose_move, animation_with_pose_started, animation_with_pose_value, animation_with_pose_value_let_go, animation_with_shown_value_at_frame, animation_without_difference_at_frame, animation_without_differences, animation_without_pose, animations_with_one_chosen, animations_with_one_replaced, loop_part_after_edit, new_animation, pose_can_get_in_between, pose_can_start_at_frame, pose_end_can_move, poses_of_row, unused_animation_name } from "./animation_edit";
@@ -509,6 +510,10 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   // at within their limit are drawn too (stroke_is_drawn_whole_in_picture,
   // plan-stroke-drawn-by-camera-angle).
   let is_picture_view = opening_page_view_settings.is_picture_view;
+  // The drawing's surface at an earlier time: while there is one, the patches without a fill color
+  // of their own are coloured by how far they are from it, in both views (shape_changes.ts). Only
+  // a slider page sets it (debug_show_shape_changes_since).
+  let surface_before: SurfaceBefore | null = null;
   // "mirror" button (plan-mirror-switch-and-saved-view-settings Q1-Q4): off = the edit
   // view of a document mirrored across the midline leaves out the mirrored side: the mirror
   // picture of its lines, fills, spheres and contours (not drawn, picked, hovered, labelled,
@@ -2665,7 +2670,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       // The patch's own look: flat in its fill color when it has one; else flat in the
       // background color, or shaded while the "shade" button is on (never in the picture view).
       let fill_color = patch.fill_color;
-      if (fill_color === undefined && !patches_are_shaded_now()) fill_color = BACKGROUND_COLOR;
+      const shows_shape_changes = surface_before !== null && fill_color === undefined && !patch_is_on_eyeball(patch, drawn_document);
+      if (fill_color === undefined && !patches_are_shaded_now() && !shows_shape_changes) fill_color = BACKGROUND_COLOR;
       const own_shaded_color = layer === active_layer ? SURFACE_COLOR : OTHER_LAYER_SURFACE_COLOR;
       // The patch's own shaded look is its difference colors where it has them (a shaded
       // patch without a fill color, on the active layer, not on the eyeball bone; a marked
@@ -2674,6 +2680,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         && layer === active_layer
         && !patch_is_on_eyeball(patch, drawn_document);
       const difference_shading_meshes = difference_shading_meshes_by_layer.get(layer)!;
+      let change_colors: GridPointDifferenceColors | null = null;
+      if (surface_before !== null && shows_shape_changes) change_colors = shape_change_colors(surface_before, patch.id, layer, geometry.drawn_grid);
       // A side with its own fill color is drawn flat in it, unless it is marked.
       if (is_drawn_on_stored_side) {
         if (fill_color !== undefined && stored_side_marked_color === null) {
@@ -2684,7 +2692,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         } else {
           const color = stored_side_marked_color ?? own_shaded_color;
           const has_stored_side_difference_shading = has_difference_shading && stored_side_marked_color === null;
-          const point_colors = difference_colors_of_side(geometry.drawn_grid, difference_shading_meshes.stored_side, has_stored_side_difference_shading);
+          const point_colors = change_colors ?? difference_colors_of_side(geometry.drawn_grid, difference_shading_meshes.stored_side, has_stored_side_difference_shading);
           write_slice(patch, geometry, color, /* is_flat */ false, /* is_drawn_on_mirrored_side */ false, is_skin, point_colors, () => {
             if (point_colors === null) append_patch_geometry_mesh_with_normals(geometry, color, vertices);
             else append_patch_geometry_mesh_with_normals_and_point_colors(geometry, (i, j) => point_colors[i][j] ?? color, vertices);
@@ -2702,7 +2710,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
         // The mirrored side is measured where it is drawn, against its own side's meshes.
         const mirrored_grid = cached_mirrored_grid(geometry);
         const has_mirrored_side_difference_shading = has_difference_shading && mirrored_side_marked_color === null;
-        const point_colors = difference_colors_of_side(mirrored_grid, difference_shading_meshes.mirrored_side, has_mirrored_side_difference_shading);
+        const point_colors = change_colors ?? difference_colors_of_side(mirrored_grid, difference_shading_meshes.mirrored_side, has_mirrored_side_difference_shading);
         write_slice(patch, geometry, color, /* is_flat */ false, /* is_drawn_on_mirrored_side */ true, is_skin, point_colors, () => {
           if (point_colors === null) append_grid_mesh_with_normals(mirrored_grid, color, vertices);
           else append_grid_mesh_with_normals_and_point_colors(mirrored_grid, (i, j) => point_colors[i][j] ?? color, vertices);
@@ -8267,6 +8275,18 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     },
     debug_nudge_selected_handle: nudge_selected_handle,
     debug_request_render: request_render,
+    // Colours the patches by how far they are from the drawing in `json_before`, for the slider
+    // page's "Show changes" button (slider_page/after_app.js); null = back to the usual look.
+    debug_show_shape_changes_since: (json_before: string | null) => {
+      surface_before = null;
+      if (json_before !== null) {
+        const document_before = empty_document();
+        if (!apply_document_state(json_before, document_before, default_camera())) throw new Error("the earlier drawing cannot be read");
+        update_pinned_vertex_positions(document_before);
+        surface_before = surface_before_of_document(document_before);
+      }
+      request_render();
+    },
     debug_request_camera_render: request_camera_render,
     // The loop in a hidden tab (no display frames there): apply the frame for a time in
     // performance.now() milliseconds, and read the playback state.

@@ -231,7 +231,22 @@ mesh_button.addEventListener("click", () => {
   toggle_mesh();
 });
 
-// Of the app's own keys only A (align), C (copy camera) and V (mesh) work here; the arrows still move a slider that has the focus.
+// Heatmap: how far each place is from today, wherever the sliders are (src/shape_changes.ts).
+const changes_button = document.getElementById("changes_button");
+const changes_legend = document.getElementById("changes_legend");
+function show_changes(is_shown) {
+  window.debug_show_shape_changes_since(is_shown ? JSON.stringify(slider_page_data.today) : null);
+  changes_legend.hidden = !is_shown;
+  if (is_shown) changes_button.textContent = "Hide changes";
+  else changes_button.textContent = "Show changes";
+}
+changes_button.textContent = "Show changes";
+changes_button.addEventListener("click", () => {
+  changes_button.blur();
+  show_changes(changes_legend.hidden);
+});
+
+// Of the app's own keys only A (align), C (copy camera), H (changes) and V (mesh) work here; the arrows still move a slider that has the focus.
 for (const type of ["keydown", "keyup"]) {
   window.addEventListener(type, (event) => {
     const is_space = event.code === "Space";
@@ -241,10 +256,12 @@ for (const type of ["keydown", "keyup"]) {
     const is_align = event.key.toLowerCase() === "a" && is_plain;
     const is_copy_camera = event.key.toLowerCase() === "c" && is_plain;
     const is_mesh = event.key.toLowerCase() === "v" && is_plain;
+    const is_changes = event.key.toLowerCase() === "h" && is_plain;
     if (is_space && is_first_press) flip_to_today_and_back();
     if (is_align && is_first_press) align_view();
     if (is_copy_camera && is_first_press) copy_camera();
     if (is_mesh && is_first_press) toggle_mesh();
+    if (is_changes && is_first_press) show_changes(changes_legend.hidden);
     if (is_space || is_mesh || event.target.type !== "range") event.stopImmediatePropagation();
   }, true);
 }

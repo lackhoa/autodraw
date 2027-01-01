@@ -50,6 +50,8 @@ What every slider page does, so that Khoa never has to learn a new one:
 - The page's address holds the numbers and the camera, for a bookmark or a pasted link.
 - C, or the Copy camera button: that address onto the clipboard.
 - V, or the mesh button: the app's own edit view, with every line and surface, and back.
+- H, or the Show changes button: a heatmap of how far each place is from today. Red is further out,
+  blue further in, full colour at 5 mm, as in the app's difference shading. It follows the sliders.
 - It opens in the app's own picture view. Nothing can be edited, nothing is saved to a document.
 
 What cannot be blended stops the build: another number of points or lines, or a point pinned to
