@@ -12,6 +12,7 @@ import { Layer, PatchId, TabletDocument, patch_layer } from "./document";
 import { GridPointDifferenceColors, surface_difference_color } from "./difference_shading";
 import { V3, v3, v3_add, v3_cross, v3_dot, v3_length, v3_normalize, v3_scale, v3_sub } from "./math";
 import { ray_crossings } from "./mesh_outward_winding";
+import { MeshSearchGrid, build_nearest_point_search_grid_of_corners, nearest_point_on_mesh_search_grid } from "./mesh_search_grid";
 import { SurfaceGrid, cached_patch_geometry, document_patch_geometry_cache, mirrored_surface_grid } from "./patch";
 import { WORLD_PER_MM } from "./reference_skull_view";
 
@@ -48,6 +49,35 @@ export function surface_before_of_document(document_before: TabletDocument, full
   const corners_by_layer = new Map<Layer, Float64Array>();
   for (const [layer, corner_numbers] of corner_numbers_by_layer) corners_by_layer.set(layer, new Float64Array(corner_numbers));
   return { grid_by_patch, corners_by_layer, outward_sign_by_patch: new Map(), colors_by_grid: new WeakMap(), full_color_mm };
+}
+
+// The surface of each layer's patches, both sides of a mirrored drawing. Only for nearest points.
+export function surface_search_grid_by_layer(tablet_document: TabletDocument): Map<Layer, MeshSearchGrid> {
+  const { corners_by_layer } = surface_before_of_document(tablet_document, 1);
+  return new Map([...corners_by_layer].map(([layer, corners]) => [layer, build_nearest_point_search_grid_of_corners(corners)]));
+}
+
+// The same for a drawing that had other patches before. `laid_on_before` has the patches of now,
+// laid on the earlier surface as well as they can; each of their points is moved the rest of the way,
+// so the changes are measured from `document_before` itself.
+export function surface_before_of_other_layout(document_before: TabletDocument, laid_on_before: TabletDocument, full_color_mm: number): SurfaceBefore {
+  const grid_by_patch_before = surface_before_of_document(document_before, full_color_mm).grid_by_patch;
+  const search_grid_by_layer = surface_search_grid_by_layer(document_before);
+  const surface_laid = surface_before_of_document(laid_on_before, full_color_mm);
+  const grid_by_patch = new Map<PatchId, SurfaceGrid>();
+  for (const patch of laid_on_before.patches) {
+    const grid = surface_laid.grid_by_patch.get(patch.id);
+    if (grid === undefined) continue;
+    const search_grid = search_grid_by_layer.get(patch_layer(patch, laid_on_before));
+    const is_as_before = JSON.stringify(grid_by_patch_before.get(patch.id)?.positions) === JSON.stringify(grid.positions);
+    if (is_as_before || search_grid === undefined) {
+      grid_by_patch.set(patch.id, grid);
+      continue;
+    }
+    const positions = grid.positions.map((column) => column.map((position) => nearest_point_on_mesh_search_grid(search_grid, position).point));
+    grid_by_patch.set(patch.id, { ...grid, positions });
+  }
+  return { ...surface_laid, grid_by_patch };
 }
 
 function push_grid_corners(grid: SurfaceGrid, corner_numbers: number[]): void {

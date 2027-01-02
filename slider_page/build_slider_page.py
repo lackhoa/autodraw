@@ -56,8 +56,12 @@ What every slider page does, so that Khoa never has to learn a new one:
   blue further in, full colour at 5 mm (as in the app's difference shading) or "changes_full_color_mm". It follows the sliders.
 - It opens in the app's own picture view. Nothing can be edited, nothing is saved to a document.
 
-What cannot be blended stops the build: another number of points or lines, or a point pinned to
-another patch. The model stands still: loops (blink, hair) are left out.
+The target may have another layout of lines (other points, lines or patches), without "parts". Above
+0 % the page then shows the new lines, blended from today's surface to the target. At 0 %, and with
+Space, it shows today's own drawing. The new lines cannot lie on today's surface everywhere, so there is
+a small jump between 0 and 1 %: the page says how large. The heatmap measures from today's own drawing.
+
+What cannot be blended stops the build, such as a part with another layout of lines. The model stands still: loops (blink, hair) are left out.
 """
 import argparse
 import json
@@ -106,6 +110,12 @@ class SliderPageConfig:
 
 
 @dataclass
+class PreparedDocuments:
+    files: dict[str, dict]  # by name; "today_in_its_own_layout" is there only with a new layout of lines
+    most_off_today_mm: float | None  # None = the layout of lines stays
+
+
+@dataclass
 class NumberChange:
     path: NumberPath
     step: float  # from today to the part's end
@@ -141,7 +151,7 @@ def run_esbuild(arguments: list[str]) -> None:
     subprocess.run(["node", str(ESBUILD), *arguments, "--bundle", "--log-level=warning"], cwd=TABLET_DIR, check=True)
 
 
-def prepared_documents(config: SliderPageConfig, work_dir: Path) -> dict[str, dict]:
+def prepared_documents(config: SliderPageConfig, work_dir: Path) -> PreparedDocuments:
     documents = {"today": config.today, "target": config.target}
     for part in config.parts:
         documents[f"part:{part.name}"] = part.document
@@ -156,7 +166,8 @@ def prepared_documents(config: SliderPageConfig, work_dir: Path) -> dict[str, di
     bundle = work_dir / "prepare_slider_documents.mjs"
     run_esbuild(["slider_page/prepare_slider_documents.ts", "--platform=node", "--format=esm", f"--outfile={bundle}"])
     subprocess.run(["node", str(bundle), str(job_file)], cwd=TABLET_DIR, check=True)
-    return json.loads(output.read_text(encoding="utf8"))
+    prepared = json.loads(output.read_text(encoding="utf8"))
+    return PreparedDocuments(files=prepared["files"], most_off_today_mm=prepared["most_off_today_mm"])
 
 
 def values_by_path(node: object, path: NumberPath = ()) -> dict[NumberPath, object]:
@@ -236,14 +247,21 @@ def part_slider_html(part: SliderPart, recommended: dict[str, float]) -> str:
     return f'<label{hint}><span>{part.label}</span><span class="track">{slider}{recommended_mark}</span><output></output></label>'
 
 
-def slider_page_html(config: SliderPageConfig, today: dict, changes_by_part: dict[str, list[NumberChange]], app_script: str) -> str:
+def new_layout_note_html(most_off_today_mm: float | None) -> str:
+    if most_off_today_mm is None:
+        return ""
+    return f'<div class="help">New lines. Today is the real drawing; from 1% on, the new lines start up to {most_off_today_mm:.1f} mm off it.</div>'
+
+
+def slider_page_html(config: SliderPageConfig, documents: PreparedDocuments, changes_by_part: dict[str, list[NumberChange]], app_script: str) -> str:
     unknown_sliders = config.opens_at.keys() - changes_by_part.keys()
     if unknown_sliders:
         raise ValueError(f"opens_at names sliders the page does not have: {sorted(unknown_sliders)}")
     if config.recommended and config.recommended.keys() != changes_by_part.keys():
         raise ValueError(f"recommended needs a percent for exactly these sliders: {sorted(changes_by_part)}")
     page_data = {
-        "today": today,
+        "today": documents.files["today"],
+        "today_in_its_own_layout": documents.files.get("today_in_its_own_layout"),
         "parts": {name: [[change.path, change.step] for change in changes] for name, changes in changes_by_part.items()},
         "settings": json.loads(PAGE_SETTINGS_FILE.read_text(encoding="utf8")),
         "opening_percents": config.opens_at,
@@ -257,6 +275,7 @@ def slider_page_html(config: SliderPageConfig, today: dict, changes_by_part: dic
     right_end = "These settings" if config.parts else "Target"
     bar = bar.replace("<!-- right end -->", right_end)
     bar = bar.replace("<!-- part sliders -->", "".join(part_slider_html(part, config.recommended) for part in config.parts))
+    bar = bar.replace("<!-- new layout note -->", new_layout_note_html(documents.most_off_today_mm))
     style = "<style>" + (SCRIPT_DIR / "slider_page.css").read_text(encoding="utf8") + "</style>"
     body_end = "".join([
         bar,
@@ -294,11 +313,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as work_dir_name:
         work_dir = Path(work_dir_name)
         documents = prepared_documents(config, work_dir)
-        changes_by_part = slider_changes(config, documents)
+        changes_by_part = slider_changes(config, documents.files)
         for name, changes in changes_by_part.items():
             logging.info("slider %s changes %d numbers", name, len(changes))
         app_script = app_script_for_slider_page(config, work_dir)
-    html = slider_page_html(config, documents["today"], changes_by_part, app_script)
+    html = slider_page_html(config, documents, changes_by_part, app_script)
     config.page.write_text(html, encoding="utf8")
     logging.info("wrote %s, %d KB", config.page, config.page.stat().st_size // 1024)
 

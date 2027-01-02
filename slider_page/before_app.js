@@ -69,7 +69,17 @@ function set_numbers_at_percents(drawing) {
   }
 }
 
+// With a new layout of lines, `today` is that layout laid on today's surface, and only nearly today.
+// So with every slider at 0 the page shows today's own drawing, with its own lines.
+const today_in_its_own_layout = slider_page_data.today_in_its_own_layout; // null = the layout stays
+function is_own_layout_due() {
+  return today_in_its_own_layout !== null && Object.values(part_percents).every((percent) => percent === 0);
+}
+let is_own_layout_open = false; // which of the two the app has
+
 function blended_document_json() {
+  is_own_layout_open = is_own_layout_due();
+  if (is_own_layout_open) return JSON.stringify(today_in_its_own_layout);
   const blended = structuredClone(slider_page_data.today);
   set_numbers_at_percents(blended);
   return JSON.stringify(blended);

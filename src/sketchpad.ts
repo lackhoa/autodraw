@@ -18,7 +18,7 @@ import { HotkeyAction, hotkey_action_of_key_press, is_nudge_action, keyboard_is_
 import { open_command_palette, toolbar_button_commands } from "./command_palette";
 import { OrbitCamera, camera_basis, camera_eye, camera_orbit, camera_pen_ray, camera_screen_projector, camera_snap_to_axis_view, camera_view_projection, camera_world_to_screen, camera_with_pixel_limit, camera_world_units_per_pixel, camera_world_units_per_pixel_at_position, default_camera, starting_camera_snap_state } from "./camera";
 import { copy_text_to_clipboard } from "./clipboard";
-import { SurfaceBefore, shape_change_colors, surface_before_of_document } from "./shape_changes";
+import { SurfaceBefore, shape_change_colors, surface_before_of_document, surface_before_of_other_layout } from "./shape_changes";
 import { ALL_LAYERS, BoneTurn, EYEBALL_BONE_ID, MIRRORED_EYEBALL_BONE_ID, pose_key, nearest_point_on_stroke_world, Layer, bone_by_id, Patch, extrude_loop, set_vertex_world_position, SKULL_BONE_ID, set_blink_weight, ShapeMixes, face_shape_names, document_is_drawn_in_shapes, named_shape_moves_something, set_shape_mixes, shape_mixes_key, shape_mixes_with_rest,set_bone_turns, StrokeId, StrokeWidths, TabletDocument, VertexId, VertexPin, add_patch, add_straight_stroke, add_vertex,bezier_point, copy_layer_strokes, delete_stroke, first_layer_with_strokes, pin_vertex_to_stroke, vertex_can_pin_to_stroke, vertex_ends_midline_stroke, detach_stroke_end_from_shared_vertex, stroke_end_can_detach_from_shared_vertex, empty_document, enforce_midline, garbage_collect_vertices, move_vertex, move_vertex_continuing_lines, StartLine, start_lines_at_vertex, patch_layer, pin_by_vertex, reflect_new_stroke_onto_stored_side, smooth_knot_between_strokes, smooth_knots_at_vertex, smooth_strokes, split_stroke, straighten_strokes, Stroke, transfer_stroke_style, stroke_by_id, stroke_control_points, stroke_is_inhibited, set_stroke_inhibited, set_stroke_control_value, store_stroke_profile, stroke_fade_profile_or_null, stroke_width_profile, stroke_width_at, stroke_handle_bone_id, bone_is_eyeball, patch_is_on_eyeball, sphere_is_on_eyeball, Sphere, strongest_stroke_width_index_at, StrokeProfileKind, make_stroke_untouched, set_vertex_junction_value, vertex_junction_value, stroke_control_value_is_editable, stroke_end_vertex, stroke_is_touched, stroke_fade_profile, stroke_width_control_value_influence_at, set_strokes_have_one_handle, duplicate_strokes, set_strokes_always_drawn, set_stroke_drawn_whole_facing_within_turns, stroke_view_angle_turns, stroke_drawn_control_points_of_side, stroke_drawn_single_handle_point_of_side, stroke_has_mirrored_picture, patch_has_mirrored_picture, mirrored_across_midline, unsmooth_strokes, unpin_vertices, vertex_by_id, vertex_is_pinned, surface_pin_by_vertex, drop_surface_pins_of_missing_patches, vertex_is_on_layers, vertex_is_on_midline, vertex_position, vertex_world_position, world_from_bone } from "./document";
 import { CONTROL_POINT_PICK_RADIUS_PIXELS, EditState, HandleMode, STROKE_PICK_RADIUS_PIXELS, TAP_MAX_MOVEMENT_PIXELS, begin_edit_state, camera_of_side, move_handle_position, pen_is_on_move_handle, camera_plane_drag, distance_along_loop_normal, edit_nudge_handle, edit_pen_down, edit_pen_move, edit_pen_up, vertex_can_merge_into, merge_vertex_into, nearest_point_on_segment, nearest_t_on_stroke_screen, mirrored_vertex_positions, pick_stroke, pick_stroke_point, pick_vertex, screen_of_side } from "./edit_mode";
 import { begin_history_step, cancel_history_step, clear_history, create_history_state, end_history_step, jump_history, redo, undo } from "./history";
@@ -514,6 +514,8 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   // of their own are coloured by how far they are from it, in both views (shape_changes.ts). Only
   // a slider page sets it (debug_show_shape_changes_since).
   let surface_before: SurfaceBefore | null = null;
+  // Kept, because such a page goes back and forth between two of them.
+  const surfaces_before_by_json = new Map<string, SurfaceBefore>();
   // "mirror" button (plan-mirror-switch-and-saved-view-settings Q1-Q4): off = the edit
   // view of a document mirrored across the midline leaves out the mirrored side: the mirror
   // picture of its lines, fills, spheres and contours (not drawn, picked, hovered, labelled,
@@ -8277,14 +8279,31 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     debug_request_render: request_render,
     // Colours the patches by how far they are from the drawing in `json_before`, for the slider
     // page's "Show changes" button (slider_page/after_app.js); null = back to the usual look.
-    debug_show_shape_changes_since: (json_before: string | null, full_color_mm: number) => {
+    // `json_laid_on_before`: when that drawing had other patches, the patches of now laid on its surface.
+    debug_show_shape_changes_since: (json_before: string | null, full_color_mm: number, json_laid_on_before: string | null = null) => {
+      const document_from_json = (json: string): TabletDocument => {
+        const read_document = empty_document();
+        if (!apply_document_state(json, read_document, default_camera())) throw new Error("the earlier drawing cannot be read");
+        update_pinned_vertex_positions(read_document);
+        return read_document;
+      };
+      const surface_from_json = (json: string): SurfaceBefore => {
+        if (json_laid_on_before === null) return surface_before_of_document(document_from_json(json), full_color_mm);
+        return surface_before_of_other_layout(document_from_json(json), document_from_json(json_laid_on_before), full_color_mm);
+      };
       surface_before = null;
       if (json_before !== null) {
-        const document_before = empty_document();
-        if (!apply_document_state(json_before, document_before, default_camera())) throw new Error("the earlier drawing cannot be read");
-        update_pinned_vertex_positions(document_before);
-        surface_before = surface_before_of_document(document_before, full_color_mm);
+        const key = [full_color_mm, json_before, json_laid_on_before].join("\n");
+        surface_before = surfaces_before_by_json.get(key) ?? surface_from_json(json_before);
+        surfaces_before_by_json.set(key, surface_before);
       }
+      request_render();
+    },
+    // Puts another drawing in the open one's place, for a slider page between two layouts of lines.
+    // The camera stays, and there is no undo step: that page edits nothing.
+    debug_replace_document: (json: string) => {
+      if (!apply_document_state(json, tablet_document, default_camera())) throw new Error("the drawing cannot be read");
+      clear_selection_after_history_jump();
       request_render();
     },
     debug_request_camera_render: request_camera_render,

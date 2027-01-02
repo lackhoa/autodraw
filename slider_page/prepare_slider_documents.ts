@@ -4,10 +4,13 @@
 // - everything below `show_above_meters` left out (a smaller page, more shapes per second),
 // - no bones' meshes and no animations: she stands still at rest,
 // - the numbers that may be absent written out, so that every version has the same numbers.
+// When the target has another layout of lines, "today" is the target's layout laid on today's surface,
+// and the real drawing comes along as "today_in_its_own_layout".
 import { readFileSync, writeFileSync } from "node:fs";
 import { default_camera } from "../src/camera";
 import { DEFAULT_JUNCTION_WIDTH, TabletDocument, delete_stroke, empty_document, vertex_by_id } from "../src/document";
 import { apply_document_state } from "../src/persistence";
+import { have_same_layout, new_layout_on_today } from "./new_layout_on_today";
 
 type PrepareJob = { documents: Record<string, string>; show_above_meters: number | null; output: string };
 
@@ -36,15 +39,29 @@ function write_out_absent_numbers(tablet_document: TabletDocument): void {
 }
 
 const job: PrepareJob = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const prepared: Record<string, unknown> = {};
+const drawings = new Map<string, TabletDocument>();
 for (const [name, path] of Object.entries(job.documents)) {
   const tablet_document = document_from_file(path);
   if (job.show_above_meters !== null) delete_lines_below(tablet_document, job.show_above_meters);
   tablet_document.imported_meshes = [];
   tablet_document.animations = [];
   write_out_absent_numbers(tablet_document);
-  const file = JSON.parse(readFileSync(path, "utf8"));
-  prepared[name] = { version: file.version, camera: default_camera(), document: tablet_document };
+  drawings.set(name, tablet_document);
   console.log(`${name}: ${tablet_document.strokes.length} lines`);
 }
-writeFileSync(job.output, JSON.stringify(prepared));
+
+const today = drawings.get("today")!;
+const target = drawings.get("target")!;
+let most_off_today_mm: number | null = null; // null = the layout stays
+if (!have_same_layout(today, target)) {
+  if (drawings.size > 2) throw new Error("the target has another layout of lines than today: the page can then have only the big slider, without parts");
+  const laid_on_today = new_layout_on_today(today, target);
+  drawings.set("today", laid_on_today.start);
+  drawings.set("today_in_its_own_layout", today);
+  most_off_today_mm = laid_on_today.most_off_today_mm;
+  console.log(`new layout of lines; laid on today's surface it is at most ${most_off_today_mm.toFixed(2)} mm off`);
+}
+
+const version = JSON.parse(readFileSync(job.documents.today, "utf8")).version;
+const files = Object.fromEntries([...drawings].map(([name, drawing]) => [name, { version, camera: default_camera(), document: drawing }]));
+writeFileSync(job.output, JSON.stringify({ files, most_off_today_mm }));

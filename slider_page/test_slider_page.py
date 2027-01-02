@@ -27,6 +27,9 @@ from build_slider_page import NumberPath, SliderPageConfig, is_blendable, read_s
 
 WINDOW = {"width": 1300, "height": 900}
 IS_NEWEST_DRAWN = "typeof is_newest_drawn === 'function' && is_newest_drawn()"
+# A page with a new layout of lines shows the real drawing at 0 %.
+HAS_NEW_LAYOUT = "slider_page_data.today_in_its_own_layout !== null"
+SHOWS_TODAYS_OWN_LINES = f"{HAS_NEW_LAYOUT} && Object.values(part_percents).every((percent) => percent === 0)"
 SHOWN_PERCENTS = "Object.values(part_percents).join()"
 # The app derives a pinned point again only when it is off by more than a small threshold.
 SAME_NUMBER_LIMIT_METERS = 1e-6
@@ -281,6 +284,8 @@ def open_drawing_numbers(page: Page) -> dict[NumberPath, object]:
 
 def worked_out_changed_numbers(page: Page) -> dict[NumberPath, float]:
     """The numbers the sliders change, from the page's data and percents, without the page's own code for it."""
+    if page.evaluate(SHOWS_TODAYS_OWN_LINES):
+        return values_by_path(page.evaluate("slider_page_data.today_in_its_own_layout.document"), ("document",))
     page_data = page.evaluate("({today: slider_page_data.today.document, parts: slider_page_data.parts, percents: part_percents})")
     today = values_by_path(page_data["today"], ("document",))
     numbers: dict[NumberPath, float] = {}
@@ -335,8 +340,18 @@ def check_changes_in_place(address: str, config: SliderPageConfig) -> list[Check
         results.append(CheckResult(name="in place: the sliders stay while waiting", is_passed=is_nothing_moved))
         page.evaluate("move_sliders(every_part_at(0))")
         check_against_reopened("everything at 0 % is today")
+        lines_open = page.evaluate("debug_document().strokes.map((stroke) => stroke.id)")
+        lines_today = [stroke["id"] for stroke in json.loads(config.today.read_text(encoding="utf8"))["document"]["strokes"]]
+        has_todays_lines = set(lines_open) <= set(lines_today) and (config.show_above_meters is not None or len(lines_open) == len(lines_today))
+        results.append(CheckResult(name="in place: at 0 % the lines are those of today's drawing", is_passed=has_todays_lines))
         page.wait_for_timeout(SAVE_AND_POLL_MS)
         check_against_reopened("everything at 0 % is still today after the wait")
+        if page.evaluate(HAS_NEW_LAYOUT):
+            # The page changes the drawing itself there, when the slider leaves or reaches 0 %.
+            page.evaluate("move_sliders(every_part_at(40)); window.vertex_at_opening = null")
+            wait_until_shown(page)
+            page.evaluate("window.vertex_at_opening = debug_document().vertices[0]")
+            page.wait_for_timeout(SAVE_AND_POLL_MS)
         is_same_drawing = page.evaluate("window.vertex_at_opening === debug_document().vertices[0]")
         results.append(CheckResult(name="in place: the app never loaded the drawing again", is_passed=is_same_drawing))
         is_without_conflict = page.evaluate("!debug_persistence.is_in_conflict && !debug_persistence.conflict_bar_element?.checkVisibility()")

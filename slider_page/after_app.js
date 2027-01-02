@@ -12,6 +12,7 @@ const picks_save_status = document.getElementById("picks_save_status");
 const SAVE_AGAIN_MS = 3000;
 const has_part_sliders = part_sliders.length > 0;
 let is_change_waiting_for_frame = false;
+let changes_are_shown = false; // the heatmap is on screen
 let drawn_percents = null; // the part_percents of the picture on screen, null until the first one
 // Where the small sliders stand: Khoa's numbers, or the recommendation as a preview.
 const slider_percents = { ...part_percents };
@@ -28,7 +29,12 @@ function change_open_drawing_on_next_frame() {
   is_change_waiting_for_frame = true;
   requestAnimationFrame(() => {
     is_change_waiting_for_frame = false;
-    set_numbers_at_percents({ document: window.debug_document() });
+    if (is_own_layout_due() !== is_own_layout_open) {
+      window.debug_replace_document(blended_document_json());
+      if (changes_are_shown) colour_changes(); // the other layout has other patches
+    } else if (!is_own_layout_open) {
+      set_numbers_at_percents({ document: window.debug_document() });
+    }
     window.debug_request_render();
     const percents_in_drawing = { ...part_percents };
     // The app draws on the next frame; this callback comes after its own.
@@ -241,10 +247,20 @@ const changes_button = document.getElementById("changes_button");
 const changes_legend = document.getElementById("changes_legend");
 document.getElementById("changes_full_color").textContent = `full colour at ${slider_page_data.changes_full_color_mm} mm`;
 let changes_are_on = false; // stays on behind the picture view, and is back with the mesh
+// Always from today's own drawing, whichever layout of lines is open.
+function colour_changes() {
+  const full_color_mm = slider_page_data.changes_full_color_mm;
+  const today_json = JSON.stringify(slider_page_data.today);
+  if (today_in_its_own_layout === null) window.debug_show_shape_changes_since(today_json, full_color_mm);
+  else if (is_own_layout_open) window.debug_show_shape_changes_since(JSON.stringify(today_in_its_own_layout), full_color_mm);
+  else window.debug_show_shape_changes_since(JSON.stringify(today_in_its_own_layout), full_color_mm, today_json);
+}
 function draw_changes() {
   const is_shown = changes_are_on && !is_picture_view();
-  if (is_shown === !changes_legend.hidden) return;
-  window.debug_show_shape_changes_since(is_shown ? JSON.stringify(slider_page_data.today) : null, slider_page_data.changes_full_color_mm);
+  if (is_shown === changes_are_shown) return;
+  changes_are_shown = is_shown;
+  if (is_shown) colour_changes();
+  else window.debug_show_shape_changes_since(null, slider_page_data.changes_full_color_mm);
   changes_legend.hidden = !is_shown;
   if (is_shown) changes_button.textContent = "Hide changes";
   else changes_button.textContent = "Show changes";

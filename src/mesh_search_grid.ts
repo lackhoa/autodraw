@@ -100,6 +100,13 @@ export function build_mesh_search_grid_of_corners(corners: Float64Array, triangl
   return search_grid_of_wound_corners(corners, vertex_of_corner, triangle_count, turned_triangle_count);
 }
 
+// A search grid only for nearest points: the triangles stay wound as they are, so which side of
+// them a point is on means nothing. Much faster, because finding out which side is out casts rays.
+export function build_nearest_point_search_grid_of_corners(corners: Float64Array): MeshSearchGrid {
+  const triangle_count = corners.length / 9;
+  return search_grid_of_wound_corners(corners, welded_vertex_of_corner(corners, triangle_count), triangle_count, 0);
+}
+
 // EXPERIMENT (plan-difference-shading.md, outer wall step; not used by the app): a search
 // grid over the outer wall only. The winding comes from what each face sees out
 // (mesh_outer_wall.ts) instead of mesh_outward_winding.ts, and the inner-wall triangles are
