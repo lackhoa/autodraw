@@ -18,6 +18,7 @@ import { HotkeyAction, hotkey_action_of_key_press, is_nudge_action, keyboard_is_
 import { open_command_palette, toolbar_button_commands } from "./command_palette";
 import { OrbitCamera, camera_basis, camera_eye, camera_orbit, camera_pen_ray, camera_screen_projector, camera_snap_to_axis_view, camera_view_projection, camera_world_to_screen, camera_with_pixel_limit, camera_world_units_per_pixel, camera_world_units_per_pixel_at_position, default_camera, starting_camera_snap_state } from "./camera";
 import { copy_text_to_clipboard } from "./clipboard";
+import { append_topology_dots, topology_patch_color } from "./topology_view";
 import { SurfaceBefore, shape_change_colors, surface_before_of_document, surface_before_of_other_layout } from "./shape_changes";
 import { ALL_LAYERS, BoneTurn, EYEBALL_BONE_ID, MIRRORED_EYEBALL_BONE_ID, pose_key, nearest_point_on_stroke_world, Layer, bone_by_id, Patch, extrude_loop, set_vertex_world_position, SKULL_BONE_ID, set_blink_weight, ShapeMixes, face_shape_names, document_is_drawn_in_shapes, named_shape_moves_something, set_shape_mixes, shape_mixes_key, shape_mixes_with_rest,set_bone_turns, StrokeId, StrokeWidths, TabletDocument, VertexId, VertexPin, add_patch, add_straight_stroke, add_vertex,bezier_point, copy_layer_strokes, delete_stroke, first_layer_with_strokes, pin_vertex_to_stroke, vertex_can_pin_to_stroke, vertex_ends_midline_stroke, detach_stroke_end_from_shared_vertex, stroke_end_can_detach_from_shared_vertex, empty_document, enforce_midline, garbage_collect_vertices, move_vertex, move_vertex_continuing_lines, StartLine, start_lines_at_vertex, patch_layer, pin_by_vertex, reflect_new_stroke_onto_stored_side, smooth_knot_between_strokes, smooth_knots_at_vertex, smooth_strokes, split_stroke, straighten_strokes, Stroke, transfer_stroke_style, stroke_by_id, stroke_control_points, stroke_is_inhibited, set_stroke_inhibited, set_stroke_control_value, store_stroke_profile, stroke_fade_profile_or_null, stroke_width_profile, stroke_width_at, stroke_handle_bone_id, bone_is_eyeball, patch_is_on_eyeball, sphere_is_on_eyeball, Sphere, strongest_stroke_width_index_at, StrokeProfileKind, make_stroke_untouched, set_vertex_junction_value, vertex_junction_value, stroke_control_value_is_editable, stroke_end_vertex, stroke_is_touched, stroke_fade_profile, stroke_width_control_value_influence_at, set_strokes_have_one_handle, duplicate_strokes, set_strokes_always_drawn, set_stroke_drawn_whole_facing_within_turns, stroke_view_angle_turns, stroke_drawn_control_points_of_side, stroke_drawn_single_handle_point_of_side, stroke_has_mirrored_picture, patch_has_mirrored_picture, mirrored_across_midline, unsmooth_strokes, unpin_vertices, vertex_by_id, vertex_is_pinned, surface_pin_by_vertex, drop_surface_pins_of_missing_patches, vertex_is_on_layers, vertex_is_on_midline, vertex_position, vertex_world_position, world_from_bone } from "./document";
 import { CONTROL_POINT_PICK_RADIUS_PIXELS, EditState, HandleMode, STROKE_PICK_RADIUS_PIXELS, TAP_MAX_MOVEMENT_PIXELS, begin_edit_state, camera_of_side, move_handle_position, pen_is_on_move_handle, camera_plane_drag, distance_along_loop_normal, edit_nudge_handle, edit_pen_down, edit_pen_move, edit_pen_up, vertex_can_merge_into, merge_vertex_into, nearest_point_on_segment, nearest_t_on_stroke_screen, mirrored_vertex_positions, pick_stroke, pick_stroke_point, pick_vertex, screen_of_side } from "./edit_mode";
@@ -536,6 +537,12 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   function patches_are_shaded_now(): boolean {
     return patches_shaded && !is_picture_view;
   }
+  // "topology" button (topology_view.ts): the edit view's patches colored by their number of border lines, and
+  // a dot on each vertex. While she plays (the simple view) it waits, as the outlines do.
+  let topology_view_is_on = opening_page_view_settings.topology_view_is_on;
+  function topology_is_drawn_now(): boolean {
+    return topology_view_is_on && !is_picture_view && !is_simple_view;
+  }
   function stroke_mirrored_picture_is_drawn(stroke: Stroke): boolean {
     return mirrored_side_is_drawn_now() && stroke_has_mirrored_picture(stroke, drawn_document);
   }
@@ -912,6 +919,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       cross_section_cuts: { ...cross_section_cuts },
       surface_drawn,
       patches_shaded,
+      topology_view_is_on,
       is_picture_view,
       shading_level_count,
       shadow_lightness,
@@ -2269,6 +2277,10 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     }
     add_frame_timing("strokes.spheres", spheres_started_ms);
     if (!is_simple_view) timed("frame.contours", () => append_contour_ribbons(line_camera, pull_borders, vertices));
+    if (topology_is_drawn_now()) {
+      const drawn_strokes = drawn_document.strokes.filter((stroke) => layer_is_drawn(stroke.layer) && stroke.is_hidden !== true);
+      timed("frame.topology_dots", () => append_topology_dots(drawn_document, drawn_strokes, stroke_mirrored_picture_is_drawn, drawn_view.camera, drawn_view.canvas.clientHeight, vertices));
+    }
     timed("frame.upload", () => {
       if (card_draws_strokes) timed("frame.upload.card", () => finish_card_ribbon_frame(card_stroke_ribbons, renderer));
       timed("frame.upload.outlines", () => set_outline_card_ribbons(
@@ -2674,11 +2686,18 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
       let fill_color = patch.fill_color;
       const shows_shape_changes = surface_before !== null && fill_color === undefined && !patch_is_on_eyeball(patch, drawn_document);
       if (fill_color === undefined && !patches_are_shaded_now() && !shows_shape_changes) fill_color = BACKGROUND_COLOR;
-      const own_shaded_color = layer === active_layer ? SURFACE_COLOR : OTHER_LAYER_SURFACE_COLOR;
+      let own_shaded_color: Rgb = layer === active_layer ? SURFACE_COLOR : OTHER_LAYER_SURFACE_COLOR;
+      // The topology view shades every patch plainly, so that the only colors are the numbers of border lines.
+      const shows_topology = topology_is_drawn_now() && !shows_shape_changes && !patch_is_on_eyeball(patch, drawn_document);
+      if (shows_topology) {
+        fill_color = undefined;
+        own_shaded_color = topology_patch_color(geometry.fill) ?? own_shaded_color;
+      }
       // The patch's own shaded look is its difference colors where it has them (a shaded
       // patch without a fill color, on the active layer, not on the eyeball bone; a marked
       // side keeps its marked color).
       const has_difference_shading = fill_color === undefined
+        && !shows_topology
         && layer === active_layer
         && !patch_is_on_eyeball(patch, drawn_document);
       const difference_shading_meshes = difference_shading_meshes_by_layer.get(layer)!;
@@ -6967,6 +6986,20 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
     });
   }
 
+  // The topology view on/off: the "topology" button, optional per page; only in the edit view.
+  const topology_button = document.getElementById("topology_button") as HTMLButtonElement | null;
+  function refresh_topology_button(): void {
+    if (topology_button === null) return;
+    topology_button.disabled = is_picture_view;
+    topology_button.classList.toggle("armed", topology_view_is_on && !is_picture_view);
+  }
+  topology_button?.addEventListener("click", () => {
+    topology_view_is_on = !topology_view_is_on;
+    refresh_topology_button();
+    schedule_page_view_settings_save();
+    request_render();
+  });
+
   // "Copy camera angle": the view link (current_view_link) onto the clipboard. Optional per
   // page: only a page that reads the link when it opens (draw/main.ts) has the button.
   const copy_camera_angle_button = document.getElementById("copy_camera_angle_button") as HTMLButtonElement | null;
@@ -7003,6 +7036,7 @@ export function start_sketchpad(setup: SketchpadSetup): () => void {
   const paint_over_button = document.getElementById("paint_over_button") as HTMLButtonElement | null;
   function refresh_picture_view_buttons(): void {
     picture_button.classList.toggle("armed", is_picture_view);
+    refresh_topology_button();
     if (paint_over_button !== null) paint_over_button.disabled = !is_picture_view;
     refresh_low_res_look();
   }
